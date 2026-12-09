@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Claude Code (skills e agentes instalados pelo ecc-pick)
+.claude/
