@@ -1,0 +1,6 @@
+"""Módulo sage: leitura do Sage 100c (sync) e, na F2, a outbox de escrita via Bridge."""
+from .leitura import ARTIGOS_SQL, CLIENTES_SQL, LeitorSage, LeitorSQL, SageError, assert_read_only
+from .sync import atraso_minutos, desatualizado, sincronizar_artigos, sincronizar_clientes
+
+__all__ = ["ARTIGOS_SQL", "CLIENTES_SQL", "LeitorSQL", "LeitorSage", "SageError", "assert_read_only",
+           "atraso_minutos", "desatualizado", "sincronizar_artigos", "sincronizar_clientes"]

@@ -1,0 +1,123 @@
+"""Autorização (PE-008): matriz papel × ação, propriedade do objeto e segregação de funções.
+
+Funções puras: recebem factos e decidem. A recusa é o comportamento por omissão.
+"""
+from __future__ import annotations
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import StrEnum
+
+
+class Papel(StrEnum):
+    COMERCIAL = "comercial"
+    DESIGN = "design"
+    VALIDADOR_SKU = "validador_sku"
+    PLANEAMENTO = "planeamento"
+    ADMINISTRACAO = "administracao"
+
+
+class Acao(StrEnum):
+    CRIAR_PROPOSTA = "criar_proposta"
+    EDITAR_PROPOSTA = "editar_proposta"
+    ENVIAR_VERSAO = "enviar_versao"
+    DECIDIR_VERSAO = "decidir_versao"
+    VER_PROPOSTA = "ver_proposta"
+    GERIR_TAREFA_DESIGN = "gerir_tarefa_design"
+    VALIDAR_SKU = "validar_sku"
+    GERIR_CATALOGOS = "gerir_catalogos"
+    GERIR_PRECOS = "gerir_precos"
+    ALTERAR_FLAG = "alterar_flag"
+    GERIR_UTILIZADORES = "gerir_utilizadores"
+    VER_AUDITORIA = "ver_auditoria"
+
+
+P = Papel
+A = Acao
+
+MATRIZ: dict[Acao, frozenset[Papel]] = {
+    A.CRIAR_PROPOSTA: frozenset({P.COMERCIAL}),
+    A.EDITAR_PROPOSTA: frozenset({P.COMERCIAL}),
+    A.ENVIAR_VERSAO: frozenset({P.COMERCIAL}),
+    A.DECIDIR_VERSAO: frozenset({P.COMERCIAL}),
+    A.VER_PROPOSTA: frozenset({P.COMERCIAL, P.DESIGN, P.VALIDADOR_SKU, P.PLANEAMENTO,
+                               P.ADMINISTRACAO}),
+    A.GERIR_TAREFA_DESIGN: frozenset({P.DESIGN}),
+    A.VALIDAR_SKU: frozenset({P.VALIDADOR_SKU}),
+    A.GERIR_CATALOGOS: frozenset({P.ADMINISTRACAO}),
+    A.GERIR_PRECOS: frozenset({P.ADMINISTRACAO}),
+    A.ALTERAR_FLAG: frozenset({P.ADMINISTRACAO}),
+    A.GERIR_UTILIZADORES: frozenset({P.ADMINISTRACAO}),
+    A.VER_AUDITORIA: frozenset({P.ADMINISTRACAO}),
+}
+
+# Quem vê propostas de qualquer comercial (o comercial só vê as suas).
+VE_TODAS_AS_PROPOSTAS = frozenset({P.DESIGN, P.VALIDADOR_SKU, P.PLANEAMENTO, P.ADMINISTRACAO})
+
+
+class Recusado(PermissionError):
+    pass
+
+
+@dataclass(frozen=True)
+class Utilizador:
+    id: int
+    papeis: frozenset[Papel]
+    ativo: bool = True
+
+
+def pode(u: Utilizador, acao: Acao) -> bool:
+    return u.ativo and bool(u.papeis & MATRIZ[acao])
+
+
+def exigir(u: Utilizador, acao: Acao) -> None:
+    if not pode(u, acao):
+        raise Recusado(f"utilizador {u.id} não pode {acao}")
+
+
+def pode_ver_proposta(u: Utilizador, comercial_id: int) -> bool:
+    """Propriedade do objeto: sem IDOR entre comerciais."""
+    if not pode(u, Acao.VER_PROPOSTA):
+        return False
+    return u.id == comercial_id or bool(u.papeis & VE_TODAS_AS_PROPOSTAS)
+
+
+def pode_editar_proposta(u: Utilizador, comercial_id: int) -> bool:
+    return pode(u, Acao.EDITAR_PROPOSTA) and u.id == comercial_id
+
+
+def exigir_dono(u: Utilizador, comercial_id: int) -> None:
+    """Recusa se `u` não for o comercial dono da proposta (propriedade do objeto)."""
+    if not pode_editar_proposta(u, comercial_id):
+        raise Recusado(f"utilizador {u.id} não é o comercial da proposta ({comercial_id})")
+
+
+def pode_ver_caixa(u: Utilizador, *, tipo: str, dono_id: int | None) -> bool:
+    """Caixas PESSOAL só são visíveis ao dono (nem a administração); PARTILHADA a quem trabalha
+    com propostas."""
+    if not u.ativo:
+        return False
+    if tipo == "PESSOAL":
+        return dono_id is not None and u.id == dono_id
+    if tipo == "PARTILHADA":
+        return pode(u, Acao.VER_PROPOSTA)
+    raise ValueError(f"tipo de caixa desconhecido: {tipo}")
+
+
+def pode_validar_sku(u: Utilizador, *, aprovador_da_versao_id: int | None) -> bool:
+    """Segregação: quem validou SKUs não pode ser quem aprovou a versão."""
+    return pode(u, Acao.VALIDAR_SKU) and u.id != aprovador_da_versao_id
+
+
+def desligar_flag_autorizado(aprovadores: Collection[Utilizador]) -> bool:
+    """Desligar a guardrail exige duas pessoas distintas com permissão."""
+    ids = {u.id for u in aprovadores if pode(u, Acao.ALTERAR_FLAG)}
+    return len(ids) >= 2
+
+
+def preco_requer_aprovacao(preco: Decimal, preco_tabela: Decimal, teto_pct: Decimal) -> bool:
+    """O preço editável tem teto: desvio acima de `teto_pct` % da tabela exige aprovação."""
+    if preco_tabela <= 0:
+        return True
+    return abs(preco - preco_tabela) / preco_tabela * 100 > teto_pct

@@ -224,3 +224,7 @@ __marimo__/
 
 # Claude Code (skills e agentes instalados pelo ecc-pick)
 .claude/
+var/
+
+# Artefactos locais
+.playwright-mcp/

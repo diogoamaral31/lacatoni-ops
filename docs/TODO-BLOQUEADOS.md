@@ -1,0 +1,128 @@
+# TODO · Itens em espera por blockers
+
+> Atualizado em 2026-12-09. Lista só o que **ficou para trás** durante a implementação por depender de algo fora do código. Quando um blocker se resolve, mover o item para o ticket correspondente em [TICKETS.md](TICKETS.md) e apagá-lo daqui.
+> Os códigos PE, Q, P, D e C são os de [ARQUITETURA-PRE-ENCOMENDA.md](ARQUITETURA-PRE-ENCOMENDA.md) e [TICKETS.md](TICKETS.md).
+
+## 1. Blockers externos (pessoas e terceiros)
+
+| Blocker | Quem | Bloqueia | Pedido / próximo passo |
+| :--- | :--- | :--- | :--- |
+| Conta SQL só de leitura no Sage | **Diogo** (não há equipa de TI) | PE-009, e daí PE-001, PE-006, PE-122, PE-207 | Correr [pe009_conta_leitura.sql](../scripts/sage/pe009_conta_leitura.sql) com a conta `sa` (SSMS ou `sqlcmd`), fora de horas. A base `CLAREZA_1GCO` é a que `sage_con` e `lacatoni_sage` já leem (SQL Server 2022, instância `sage2018`). Até lá, as leituras usam o `sa` já existente, só com SELECT. |
+| Q1: **empresa de testes** do Sage 100c (e licença da API COM) | Diogo (sem TI: como obter?) | PE-010, PE-004, PE-005, PE-012 e toda a F2 | Único blocker grande que resta do lado do Sage. Há de ser o Diogo a montá-la: cópia da base para uma instância separada e licença/chaves para a API COM, provavelmente através do revendedor Sage (confirmar a versão exata do 100c e se a licença cobre a `ApiGestao`). Sem isto não há teste de escrita COM (P13). |
+| Consentimento do administrador M365 e caixa de teste | Admin M365 | PE-003, PE-117, PE-112, login SSO (ADR-0001) | Pedir hoje o consentimento para permissões de aplicação limitadas a caixas. Responder também à P8 (n.º e tipo de caixas). |
+| Q12: onde estão `arquitetura-producao-lacatoni.md` e o módulo de produção | Diogo | Confirmação do stack, PE-210, numeração dos ADR | Assumido: Python 3.11, FastAPI, Postgres. A app de produção atual é um protótipo JS com Supabase. Confirmar ou mudar o stack. |
+| Q4: molde global ou por cliente; artigo repetido reutiliza o SKU ou ganha `AA` novo | Negócio | PE-102, PE-109, PE-114 (gerador de SKU) | Por omissão: molde global e reutilizar o SKU. **Contradiz D11/C14 à letra**, por isso precisa de confirmação. |
+| Q6: onde se mantém a tabela de preços | Negócio | PE-106 | Por omissão: na app, por importação de ficheiro. |
+| Q10: quem aprova SKUs | Negócio | PE-115 | Por omissão: papel `validador_sku`, atribuível na administração. |
+| Q8: modelo comum de CSV dos clientes | Comerciais | PE-305 | Por omissão: mapeamento de colunas por cliente. |
+| Q13: responsável pelo tratamento e fornecedor do LLM (D16) | Lacatoni (RGPD) | PE-313, PE-310 e o arranque do shadow (F3) | Sem resposta o shadow não arranca. Condições mínimas em 5.D. |
+| Q14: volume de emails fora do pico | Diogo | PE-001, PE-310 | Medir na S1. |
+| Confirmação do ADR-0001 (login SSO com Entra) | Diogo | Primeiro endpoint web (PE-107) | Aceitar ou propor alternativa. |
+
+## 2. Esperar pelo fim do pico (dez–jan)
+
+Congelar alterações ao servidor Sage e à app de produção até lá.
+
+- [ ] **PE-011** (feito pelo Diogo, sem TI): inventário dos consumidores do `sa` e rotação. Já conhecidos: `sage_con` e a tarefa agendada `lacatoni_sage` do servidor (o `.env` dela tem `SAGE_CONN_STR`). O `sa` está em claro em `sage_con/db.py` e `test.py`; considerar a palavra-passe comprometida, limpar o histórico do Git e rodar numa janela acordada. Passos no [runbook](runbooks/PE-009-PE-010-PE-011-sage.md).
+- [ ] **PE-002b:** rotular o golden set (pede tempo aos comerciais).
+- [ ] **PE-004** (COM em escrita) e qualquer teste COM no servidor de produção: só na empresa de testes, e depois do pico.
+- [ ] Deploys e migrations na base de produção, e cutover (PE-213): nunca no pico. Com 1 pessoa, não se faz cutover em dez–jan (ver calendário em TICKETS.md).
+
+## 3. Código deixado por fazer, por depender de outro ticket
+
+| Item | Origem | Depende de | Nota |
+| :--- | :--- | :--- | :--- |
+| Esqueleto E2E com Playwright no CI | PE-007 | Primeira página web (PE-107) | |
+| Maquete na versão e no diff (`maquete_versao_id`) | PE-103/105 | PE-110 | O diff já compara o campo, mas a linha ainda não tem coluna: o loader devolve `None`. Falta a regra "versão com artigo novo não se envia sem maquete vigente" e o fact `sem_maquete` (hoje só vem de `FactosExternos`). |
+| Visualização do diff na interface | PE-105 | PE-107 (primeira UI) | Existe a estrutura `Diff` e `renderizar_texto`. |
+| Cancelar `sage_comando` PENDENTE ao cancelar a proposta ou numa alteração pós-aprovação (C04, C23) | PE-104 | PE-201 | `politica_comando_em_voo` já decide o que fazer; falta a tabela. Há um `TODO(PE-201)` em `cancelar_proposta`. |
+| Factos de integração reais: `skus_validados` (`sku.validado_por`), `erro_sage`, `registada` (leitura do Sage), `em_producao` (projeção da produção) | PE-104 | PE-115, PE-201, PE-207, módulo de produção (Q12) | Hoje entram por `FactosExternos`; por omissão "nada aconteceu". |
+| Cliente sem código Sage não avança para `a_registar_sage` (A7) | PE-104 | PE-101, PE-201 | O estado derivado ainda não olha para `cliente.codigo_sage`; o bloqueio previsto é no enfileiramento (PE-201). |
+| Ligar `registar_resposta` à caixa de entrada (extrair `In-Reply-To`/`References` dos emails reais) | PE-113 | PE-117 (Graph) | A função recebe os ids já extraídos; a leitura do email vem do adaptador.
+| `sku` e `pedido_artigo` são stubs (id, código, descrição) | PE-103 | PE-102, PE-109, PE-114 | Estender em expand/contract. O mesmo para `cliente` (PE-101), `interpretacao_id` (F3) e `preco_tabela_id` (PE-106): colunas sem FK por enquanto. |
+| **Lacuna na especificação:** como termina uma alteração pós-aprovação que o cliente abandona | PE-104 / C04 | Decisão de negócio | Se a N+1 fica `nao_aprovada` e o cliente desiste, a proposta fica em `em_preparacao` até o comercial criar nova versão. Falta a operação "desistir da alteração" (por exemplo, nova versão igual à aprovada, ou voltar ao estado anterior). |
+| Numeração `LAC-P-AAAA-NNNN` limitada a 9999/ano; reposição da sequência após restauro de backup | PE-103 / 5.B | PE-212 (runbook de restauro) | O `CHECK` recusa a proposta nº 10 000; o restauro tem de repor a sequência com margem. |
+| Integração OIDC com o Entra | PE-008 | ADR-0001 aceite, consentimento M365 | |
+| `set_flag` genérico ainda aceita um só autor | PE-008 / PE-115 | — | Para a guardrail a regra das duas pessoas já está aplicada em `desligar_guardrail` (PE-115). Falta o mesmo para qualquer outra flag crítica, se vierem a existir. |
+| `lacatoni_app` com `LOGIN` e palavra-passe do cofre; app deixa de ligar como dona das tabelas | PE-008 | PE-127 (cofre), PE-125 (ambientes) | Hoje o papel é `NOLOGIN` e só serve para os testes de privilégios. |
+| Hash encadeado e cópia WORM da auditoria dos eventos críticos | PE-008 / 5.E | PE-118, PE-125 | |
+| Contrato Bridge ↔ app **v1** e testes de contrato em C# | PE-012 | PE-004 | Hoje é rascunho v0 em [contracts/](../contracts/); `x-pendente-pe004` marca o que depende das respostas do Sage (campos exigidos, referência pesquisável, níveis de código). |
+| Respostas às 8 perguntas da aceitação do PE-004 | PE-004 | PE-010 | Alimentam o payload de `CRIAR_ENCOMENDA` e a decisão go / no-go / F2'. |
+| Critérios de go/no-go do PE-004 **escritos e assinados pelo parceiro Sage antes de começar** | PE-004 | Q1 (parceiro identificado) | |
+
+### 3.0000 FE da app (PE-107, primeira versão)
+
+| Item | Nota |
+| :--- | :--- |
+| Login | Só o de desenvolvimento (`X-Utilizador`, ligado por `LACATONI_DEV_LOGIN=1`). Sem a variável a API devolve 401. SSO: ADR-0001. Sem isto **não pôr a app acessível fora da máquina**. |
+| Editor | Falta grelha cor × tamanho, apagar/editar linhas, edição simultânea detetada (PE-107 pede-o), "desistir da alteração" (C04). Linha nova usa `linha_key` por timestamp. |
+| Enviar | Regista o envio com um Message-ID de desenvolvimento; o PDF e o email real são o PE-112. |
+| Gerar SKUs | `LACATONI_SAGE_VERIFICADO=1` por omissão (a verificação no Sage é do PE-201). |
+| Pesquisa de artigos | Cada pesquisa fica registada (é pré-condição do pedido de artigo novo): carregar em "Pesquisar" cria registo. O catálogo vem do Sage sincronizado; no seed há 4 artigos de exemplo. |
+| Maquetes | Upload em base64 por JSON (sem `python-multipart`); descarga sempre como anexo. Sem pré-visualização inline (por regra C21). |
+| Sem testes de browser | A API tem testes (`test_web_api.py`); o FE só foi verificado à mão. Falta o esqueleto Playwright do PE-007. |
+| Papéis | Só vê/edita o comercial dono; Design e validador veem todas. Falta UI para gerir utilizadores/papéis e catálogos (PE-123). |
+
+### 3.000 PE-110 (Design) e PE-118 (KPIs)
+
+| Item | Nota |
+| :--- | :--- |
+| Enviar versão com artigo novo **só** por `design.enviar_versao_com_maquetes` | A regra "sem maquete vigente não se envia" vive em `design` (comercial não pode importar design). `comercial.enviar_versao` continua a aceitar o envio direto: a UI (PE-107) e o PE-112 têm de usar a função de design para versões com artigos novos. Para impedir o desvio na base de dados seria preciso um trigger em `proposta_versao` a ler `versao_maquete`; não feito para não acoplar os esquemas — decidir. |
+| Maquete no diff | `versao_maquete` guarda a maquete fixada, mas o `LinhaSnapshot`/diff de `comercial` ainda não a vê (o loader devolve `None`). Precisa de um ponto de extensão em `comercial` que o módulo `design` preencha. |
+| Fact `sem_maquete` | Só entra por `design.estado_proposta(...)`; `comercial.estado_proposta_db` continua a ignorá-lo se chamado diretamente. |
+| Tarefa de Design | Falta cancelar tarefa, trocar o artigo, e a fila/vista do Design (UI). Anexos do briefing guardam só o hash: a ligação ao armazém (PE-111) fica ao chamador. Município (feriado) por configurar também afeta `tempo_em_design`. |
+| PE-118: fonte dos KPIs | As queries usam os factos imutáveis (versões enviadas/decididas, SKUs, evento `resposta_registada`), não só a tabela `evento`: os instantes `versao_enviada`/`versao_decidida` estão nas próprias versões. A tabela `evento` imutável e a emissão na mesma transação já existiam (PE-103/104). |
+| KPIs ainda sem query | KN1, KN5, KN6 (leitura diária do Sage com a conta só de leitura), KN3, KS1–KS7 (Bridge/Sage, PE-2xx), KI1–KI9 (LLM, F3), KP1/KP2 (restauro, PE-212). KP3 sai do CI. KP4 tem a query `kp4_transicoes_sem_autor` mas não a execução diária agendada. |
+| KN2 | Mede só "aprovação → último SKU validado". O alvo "sem guardrail: p95 ≤ 1 min de relógio" não está separado (usa horas úteis para tudo); falta o corte por guardrail ligada/desligada. KN7 mede do `criada_em` da proposta (não do "primeiro pedido" no email, que só existirá com ingestão). KN8 parte do registo da resposta, não do instante do email. |
+| Painel | É só dados (`painel()`): não há página nem gate automático. Metas e janelas estão em `kpi.DEFINICOES`; baselines em `kpi_baseline` (imutável, nova linha por alteração; `valor=None` = não mensurável). O limite de Wilson está em `platform.estatistica`, mas só o KN4 o usa; os outros gates (KI) vêm com a F3. |
+
+### 3.00 PE-117 (canais e notificações)
+
+| Item | Nota |
+| :--- | :--- |
+| Adaptador real do Graph (`CanalCliente`) e do email interno (`CanalInterno`) | Depende do consentimento M365 / registo da app (ADR-0001). Só existe o adaptador falso. O teste de contrato `tests/unit/test_canais_contrato.py` corre contra uma lista de adaptadores: acrescentar o real a `ADAPTADORES_*` (a correr só com credenciais). O `delta_cursor` fica no adaptador; a porta só vê um cursor opaco. |
+| Ingestão e envio ao cliente | Só as portas existem. O worker de ingestão (ler → `registar_resposta`) e o envio da proposta (PE-112) por escrever. |
+| Eventos `maquete_pedida`, `maquete_entregue`, `excecao_sage` | A projeção já os mapeia, mas ainda ninguém os emite (PE-110, PE-201). `skus_gerados` já é emitido (PE-114). |
+| Agendar `projetar_notificacoes` + `enviar_pendentes` | Falta o job periódico (fila já existe); chamar ambos num worker. Falhas ficam em `notificacao.erro`; após 5 tentativas deixa de tentar (falta alerta, PE-126). |
+| Destinatários | Papel (design, validador_sku) ou dono da proposta; a resolução de papel → endereços fica no adaptador. |
+
+### 3.00000 PE-112 (PDF e envio ao cliente)
+
+| Item | Nota |
+| :--- | :--- |
+| Adaptador Graph | O envio usa a porta `CanalCliente`; só existe o falso (`CanalClienteFake`). Na app, `CANAL_DEV` guarda os emails em memória (`/api/dev/emails`). Depende de PE-003 (consentimento/app registration). |
+| "Email nas Enviados / no thread" | Critério só verificável com o Graph. Hoje fica o `message_id` do canal no registo `envio_versao`. |
+| Maquetes | Vão como anexos PDF/imagem (incluídas no PDF). Regra: versão com artigo novo exige maquete vigente (`MaquetePendente`). |
+| Atalho antigo | `comercial.enviar_versao` direto continua a existir e **não** aplica a regra da maquete nem gera PDF; a API/UI usam só `preparar_envio`/`confirmar_envio`. Remover o atalho quando os testes antigos migrarem. |
+| Idempotência | A confirmação grava `a_enviar` antes de chamar o canal (fora de transação); falha no canal deixa `falhado` e permite repetir. Um envio que sai mas falha a gravar `enviado` fica `enviado_canal`: precisa de reconciliação manual até haver Graph. |
+| Sage | `LACATONI_SAGE_VERIFICADO=1` assume a verificação do Sage como boa (ver 3.1). |
+
+### 3.0 PE-113 (resposta do cliente)
+
+| Item | Nota |
+| :--- | :--- |
+| Aprovação com ressalva | `com_alteracoes=True` (C02) e o tipo `ALTERACAO` (C03) tratam-se igual: N fica `nao_aprovada` e abre-se N+1. A distinção entre "ok mas mude o 10 para 12" e "só com as camisolas" fica só no texto da evidência. |
+| Dúvida | Regista o evento `duvida_registada` ligado à versão; não muda estado nem avisa ninguém (notificação: PE-117). |
+| Resposta a versão já substituída | `ExcecaoAprovacao` (vem de `decidir_versao`); a UI do PE-107 tem de mostrar a exceção e deixar o comercial decidir. |
+| Contacto fora da lista | Tratado como "sem pode aprovar": exige justificação, que fica na evidência e no evento. |
+
+### 3.1 Lote D (PE-114 / PE-115): o que ficou simplificado ou pendente
+
+| Item | Nota |
+| :--- | :--- |
+| Verificação no Sage antes de gerar (C11) | `gerar_skus_da_versao(..., verificacao_sage_ok=...)` recebe o resultado como parâmetro, porque `comercial` não pode importar `sage`. Quem orquestra (job, PE-201) tem de fazer a pesquisa no Sage e passar `False` se o Sage estiver offline: nesse caso lança `VerificacaoPendente` e não gera nada. |
+| Fluxo "corrigir" da guardrail (PE-115) | `CORRIGIR` aprova o SKU com a correção registada (motivo + tipo de erro; conta para o KN4 e reinicia o critério). `REJEITAR` devolve a proposta a `a_codificar` (fact `skus_rejeitados`), mas **ainda não existe** a operação de regenerar SKUs rejeitados nem substituí-los na linha (`linha_sku` é de escrita única). Decidir o procedimento com quem valida. |
+| Critério para desligar a guardrail | Implementado como 200 nós de catálogo (`artigo_cor`) validados sem correção **e** 28 dias desde a última correção (ou desde o primeiro). Os números vêm do parecer A10; confirmar. `criterio_guardrail` só informa: `desligar_guardrail` não o exige, só as duas pessoas. |
+| Molde (Q4, pendente) | Por omissão, molde global com o número seguinte (`proximo_molde`, lock consultivo), atribuído na geração se o pedido não tiver molde. Se a resposta for "molde por cliente", só muda `proximo_molde` e `garantir_molde`. |
+| Prefixo XX | Vem do pedido de artigo (`prefixo_id`) ou, se faltar, do único `cliente_prefixo` do cliente. Com zero ou vários prefixos dá erro `sem_registo` e o comercial tem de escolher. Ainda não há ecrã nem comando para fixar o prefixo no pedido. |
+| Cor da linha | A geração exige `proposta_linha.cor` com 4 caracteres (CCCC). Falta decidir como a UI (PE-107) recolhe as duas cores. |
+| `kn4` | Conta só SKUs com validação humana, por `gerado_em`; a janela é escolhida por quem consulta (painel, PE-118). |
+| Cobertura | `registo.py` 93 %, `gerador.py` 95 %, `geracao.py` 97 %. |
+
+## 4. Ambiente
+
+- **`psycopg` bloqueado no Windows** pela política de controlo de aplicações (DLL do `pq`). Os testes correm em contentor: `docker compose --profile tests run --rm tests`. Como não há TI, aceitar o contentor como forma oficial de correr os testes localmente (ou desbloquear a DLL na política da máquina).
+- **Docker Desktop** tem de estar a correr para os testes.
+- O workflow de CI ([ci.yml](../.github/workflows/ci.yml)) **nunca foi executado**: não há remoto GitHub configurado neste repositório. Validar no primeiro push.
+- **Python no Windows:** `Path.write_text` usa cp1252 por omissão e corrompe acentos. Usar sempre `encoding="utf-8"` (ou bytes). Já aconteceu uma vez em `authz.py` e foi corrigido.
+- Os ficheiros `ARQUITETURA-PRE-ENCOMENDA.md` e `TICKETS.md` aparecem como apagados na raiz e `docs/` como não rastreado: a mudança para `docs/` ainda não foi commitada.

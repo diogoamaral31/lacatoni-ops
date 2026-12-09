@@ -1,0 +1,103 @@
+"""Queries dos KPIs de negócio (arquitetura 2.2). Cada uma tem versão: se a fórmula mudar, sobe.
+Fonte: factos imutáveis (versões enviadas/decididas, SKUs, eventos). Durações em horas úteis."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+import psycopg
+
+from lacatoni_ops.catalogo import kn4
+from lacatoni_ops.design import tempo_em_design
+from lacatoni_ops.platform.calendario import horas_uteis_entre
+from lacatoni_ops.platform.estatistica import percentil, wilson
+
+
+@dataclass(frozen=True)
+class Medida:
+    n: int
+    p50: float | None = None
+    p90: float | None = None
+    extra: dict[str, float | None] | None = None
+
+
+def _medida(valores: list[float], extra: dict[str, float | None] | None = None) -> Medida:
+    return Medida(len(valores), percentil(valores, 50), percentil(valores, 90), extra)
+
+
+def kn2_tempo_de_codigos(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Da aprovação da versão até todos os SKUs novos estarem validados (versões aprovadas na janela,
+    com SKUs gerados e todos validados; SKU automático conta no instante em que foi gerado)."""
+    rows = conn.execute(
+        "SELECT v.decidida_em, max(coalesce(s.validado_em, s.gerado_em)) FROM proposta_versao v"
+        " JOIN proposta_linha l ON l.versao_id = v.id JOIN linha_sku ls ON ls.linha_id = l.id"
+        " JOIN sku s ON s.id = ls.sku_id WHERE v.estado IN ('aprovada', 'substituida')"
+        " AND v.decidida_em >= %s AND v.decidida_em < %s GROUP BY v.id, v.decidida_em"
+        " HAVING bool_and(s.validacao IN ('aprovado', 'corrigido'))", (desde, ate)).fetchall()
+    return _medida([horas_uteis_entre(a, b) for a, b in rows if b >= a])
+
+
+def kn4_correcao_humana(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    k = kn4(conn, desde, ate)
+    if not k.gerados:
+        return Medida(0)
+    corr = k.corrigidos + k.rejeitados
+    lo, hi = wilson(corr, k.gerados)
+    return Medida(k.gerados, extra={"taxa": corr / k.gerados, "ic_inferior": lo, "ic_superior": hi})
+
+
+def kn7_lead_time(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Do primeiro pedido (criação da proposta) até à 1.ª versão aprovada, sem contar a espera do
+    cliente; decomposto em espera do cliente, do Design e do comercial (o resto)."""
+    props = conn.execute(
+        "SELECT p.id, p.criada_em, min(v.decidida_em) FROM proposta p JOIN proposta_versao v"
+        " ON v.proposta_id = p.id AND v.estado IN ('aprovada', 'substituida')"
+        " GROUP BY p.id, p.criada_em HAVING min(v.decidida_em) >= %s AND min(v.decidida_em) < %s",
+        (desde, ate)).fetchall()
+    sem_cliente: list[float] = []
+    cli: list[float] = []
+    des: list[float] = []
+    com: list[float] = []
+    for pid, inicio, aprovada in props:
+        total = horas_uteis_entre(inicio, aprovada)
+        espera_cliente = sum(horas_uteis_entre(e, d) for e, d in conn.execute(
+            "SELECT enviada_em, decidida_em FROM proposta_versao WHERE proposta_id = %s"
+            " AND enviada_em IS NOT NULL AND decidida_em IS NOT NULL AND decidida_em <= %s",
+            (pid, aprovada)))
+        espera_design = sum(tempo_em_design(conn, t, aprovada) for (t,) in conn.execute(
+            "SELECT id FROM design_tarefa WHERE proposta_id = %s", (pid,)))
+        interno = total - espera_cliente
+        sem_cliente.append(interno)
+        cli.append(espera_cliente)
+        des.append(min(espera_design, interno))
+        com.append(max(interno - des[-1], 0.0))
+    return _medida(sem_cliente, {"cliente_p50": percentil(cli, 50), "design_p50": percentil(des, 50),
+                                 "comercial_p50": percentil(com, 50)})
+
+
+def kn8_resposta_a_alteracao(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Do registo do pedido de alteração (evento `resposta_registada`) até ao envio da versão N+1."""
+    rows = conn.execute(
+        "SELECT e.ocorrido_em, min(v2.enviada_em) FROM evento e"
+        " JOIN proposta_versao v1 ON v1.id = e.versao_id"
+        " JOIN proposta_versao v2 ON v2.proposta_id = v1.proposta_id AND v2.n = v1.n + 1"
+        " WHERE e.tipo = 'resposta_registada' AND e.dados->>'tipo' = 'alteracao'"
+        " AND e.ocorrido_em >= %s AND e.ocorrido_em < %s AND v2.enviada_em IS NOT NULL"
+        " GROUP BY e.id, e.ocorrido_em", (desde, ate)).fetchall()
+    return _medida([horas_uteis_entre(a, b) for a, b in rows if b >= a])
+
+
+def kn9_versoes_por_proposta(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Informativo: `n` da versão na aprovação (média no `extra`, p90 em `p90`)."""
+    ns = [float(n) for (n,) in conn.execute(
+        "SELECT n FROM proposta_versao WHERE estado IN ('aprovada', 'substituida')"
+        " AND decidida_em >= %s AND decidida_em < %s", (desde, ate))]
+    media = sum(ns) / len(ns) if ns else None
+    return _medida(ns, {"media": media})
+
+
+def kp4_transicoes_sem_autor(conn: psycopg.Connection) -> int:
+    """Decisões de versão sem utilizador: tem de ser 0 (a base de dados também o impede)."""
+    row = conn.execute("SELECT count(*) FROM proposta_versao WHERE estado IN ('aprovada', 'nao_aprovada',"
+                       " 'substituida') AND decidida_por IS NULL").fetchone()
+    return int(row[0]) if row else 0

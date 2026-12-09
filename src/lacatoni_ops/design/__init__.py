@@ -1,0 +1,22 @@
+from .tarefas import (
+    Anexo,
+    MaqueteInfo,
+    MaquetePendente,
+    atribuir_responsavel,
+    criar_tarefa,
+    entregar_maquete,
+    enviar_versao_com_maquetes,
+    estado_proposta,
+    maquete_vigente,
+    maquetes_da_versao,
+    maquetes_vigentes,
+    pedir_alteracao_maquete,
+    sem_maquete,
+    tempo_em_design,
+)
+
+__all__ = [
+    "Anexo", "MaqueteInfo", "maquetes_vigentes", "MaquetePendente", "atribuir_responsavel", "criar_tarefa", "entregar_maquete",
+    "enviar_versao_com_maquetes", "estado_proposta", "maquete_vigente", "maquetes_da_versao",
+    "pedir_alteracao_maquete", "sem_maquete", "tempo_em_design",
+]

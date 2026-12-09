@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "comando.schema.json",
+  "title": "Comando Sage assinado (RASCUNHO v0)",
+  "type": "object",
+  "required": ["id", "tipo", "proposta_numero", "versao_n", "seq", "depende_de", "lease_token",
+               "idempotency_key", "payload", "payload_hash", "assinatura", "nonce", "emitido_em",
+               "contract_version"],
+  "properties": {
+    "id": {"type": "integer"},
+    "tipo": {"enum": ["CRIAR_ARTIGO", "CRIAR_ENCOMENDA", "ANULAR_ENCOMENDA"]},
+    "proposta_numero": {"type": "string", "pattern": "^LAC-P-[0-9]{4}-[0-9]{4}$"},
+    "versao_n": {"type": "integer", "minimum": 1},
+    "seq": {"type": "integer"},
+    "depende_de": {"type": "array", "items": {"type": "integer"}},
+    "lease_token": {"type": "integer"},
+    "idempotency_key": {"type": "string"},
+    "payload_hash": {"type": "string", "description": "sha256 do payload canónico"},
+    "assinatura": {"type": "string", "description": "Assinatura sobre proposta+versão+payload_hash+nonce; chave fora da app (D20)"},
+    "nonce": {"type": "string", "description": "anti-replay"},
+    "emitido_em": {"type": "string", "format": "date-time"},
+    "contract_version": {"type": "string"},
+    "payload": {
+      "oneOf": [
+        {"$ref": "#/$defs/criarArtigo"},
+        {"$ref": "#/$defs/criarEncomenda"},
+        {"$ref": "#/$defs/anularEncomenda"}
+      ]
+    }
+  },
+  "$defs": {
+    "criarArtigo": {
+      "type": "object",
+      "required": ["codigo", "nivel"],
+      "properties": {
+        "codigo": {"type": "string", "minLength": 7, "maxLength": 15},
+        "nivel": {"enum": ["pai", "malha", "cor", "sku"], "x-pendente-pe004": "confirmar se os 4 níveis existem como registos no Sage"},
+        "descricao": {"type": "string"}
+      }
+    },
+    "criarEncomenda": {
+      "type": "object",
+      "required": ["ref_externa", "cliente_sage", "linhas"],
+      "properties": {
+        "ref_externa": {"type": "string", "pattern": "^LAC-P-[0-9]{4}-[0-9]{4}/[0-9]+$"},
+        "cliente_sage": {"type": "string"},
+        "linhas": {"type": "array", "items": {"type": "object",
+          "required": ["ordem", "tipo", "codigo", "qtd"],
+          "properties": {
+            "ordem": {"type": "integer"},
+            "tipo": {"enum": ["artigo", "personalizacao"]},
+            "codigo": {"type": "string", "description": "SKU ou NOME/NUMC/PUBC… (a seguir à peça)"},
+            "qtd": {"type": "integer", "minimum": 1},
+            "preco_unit": {"type": "string", "description": "decimal como texto"}
+          }}},
+        "campos_exigidos_pelo_sage": {"x-pendente-pe004": "data de entrega, condições, descontos, IVA, série"}
+      }
+    },
+    "anularEncomenda": {
+      "type": "object",
+      "required": ["ref_sage"],
+      "properties": {"ref_sage": {"type": "string", "description": "Alvo explícito; nunca resolvido em tempo de execução (C04)"}}
+    }
+  }
+}

@@ -1,0 +1,33 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env: {POSTGRES_USER: lacatoni, POSTGRES_PASSWORD: ci, POSTGRES_DB: lacatoni_ops}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lacatoni" --health-interval 3s --health-retries 20
+    env:
+      LACATONI_TEST_DATABASE_URL: postgresql://lacatoni:ci@localhost:5432/lacatoni_ops
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -e ".[dev]" pip-audit
+      - run: ruff check src tests
+      - run: mypy
+      - run: pytest --cov=lacatoni_ops --cov-branch --cov-fail-under=80
+      # KP3: funções críticas (máquina de estados, diff) com >= 95 % de ramos
+      - run: coverage report --include='*/comercial/estados.py,*/comercial/diff.py' --fail-under=95
+      - run: pip-audit
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: gitleaks/gitleaks-action@v2
+        env: {GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}

@@ -1,0 +1,77 @@
+openapi: 3.1.0
+info:
+  title: Lacatoni Sage Bridge
+  version: 0.0.1-draft   # rascunho: não implementar a Bridge contra isto antes do PE-004
+  description: A Bridge só faz ligações de saída; todos os endpoints são chamados por ela.
+servers: [{url: https://ops.example.invalid/bridge/v0}]
+security: [{deviceToken: []}]   # mTLS + token de dispositivo de curta duração
+paths:
+  /lease:
+    post:
+      operationId: lease
+      summary: Reserva o próximo comando elegível (predecessores CONFIRMADO)
+      requestBody:
+        content: {application/json: {schema: {type: object, required: [contract_version],
+          properties: {contract_version: {type: string}}}}}
+      responses:
+        "200": {description: Comando reservado, content: {application/json: {schema: {$ref: "comando.schema.json"}}}}
+        "204": {description: Nada elegível}
+        "409": {description: Versão de contrato não suportada pela app}
+  /comandos/{id}/renovar:
+    post:
+      operationId: renovarLease
+      parameters: [{name: id, in: path, required: true, schema: {type: integer}}]
+      requestBody:
+        content: {application/json: {schema: {$ref: "#/components/schemas/LeaseRef"}}}
+      responses:
+        "200": {description: Lease renovado}
+        "409": {description: lease_token já não é o atual}
+  /comandos/{id}/executando:
+    post:
+      operationId: marcarExecutando
+      summary: Obrigatório ANTES de qualquer chamada COM (permite o estado INCERTO)
+      parameters: [{name: id, in: path, required: true, schema: {type: integer}}]
+      requestBody:
+        content: {application/json: {schema: {$ref: "#/components/schemas/LeaseRef"}}}
+      responses: {"204": {description: ok}, "409": {description: lease_token antigo}}
+  /comandos/{id}/resultado:
+    post:
+      operationId: resultado
+      parameters: [{name: id, in: path, required: true, schema: {type: integer}}]
+      requestBody:
+        content: {application/json: {schema: {$ref: "#/components/schemas/Resultado"}}}
+      responses:
+        "204": {description: Aceite}
+        "409": {description: FALHADO tardio de um lease antigo é rejeitado; CONFIRMADO tardio com a referência certa é conciliado}
+  /leituras/{tipo}:
+    post:
+      operationId: leitura
+      summary: Encomendas, artigos ou clientes lidos do Sage. A app trata-os como não confiáveis.
+      parameters: [{name: tipo, in: path, required: true, schema: {enum: [encomendas, artigos, clientes]}}]
+      responses: {"204": {description: Aceite}}
+  /heartbeat:
+    post:
+      operationId: heartbeat
+      summary: 1 por minuto; sem heartbeat durante 5 min dispara alerta
+      responses: {"204": {description: ok}}
+components:
+  securitySchemes:
+    deviceToken: {type: http, scheme: bearer}
+  schemas:
+    LeaseRef:
+      type: object
+      required: [lease_token]
+      properties: {lease_token: {type: integer, description: Cresce a cada lease}}
+    Resultado:
+      type: object
+      required: [lease_token, estado]
+      properties:
+        lease_token: {type: integer}
+        estado: {enum: [CONFIRMADO, FALHADO]}
+        ref_sage: {type: string}
+        erro:
+          type: object
+          required: [classe, mensagem]
+          properties:
+            classe: {enum: [transitorio, definitivo, resultado_desconhecido]}
+            mensagem: {type: string}

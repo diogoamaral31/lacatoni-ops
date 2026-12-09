@@ -1,0 +1,4 @@
+{"id": 1, "tipo": "CRIAR_ARTIGO", "proposta_numero": "LAC-P-2026-0001", "versao_n": 1, "seq": 1,
+ "depende_de": [], "lease_token": 1, "idempotency_key": "LAC-P-2026-0001/1/CRIAR_ARTIGO/26LC012",
+ "payload": {"codigo": "26LC012", "nivel": "pai"}, "payload_hash": "00", "assinatura": "00",
+ "nonce": "n-1", "emitido_em": "2026-12-09T10:00:00Z", "contract_version": "0.0.1-draft"}

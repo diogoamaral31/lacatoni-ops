@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lacatoni · Pré-encomenda · Acompanhamento</title>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#1d2433;--mut:#6b7385;--line:#e4e1d8;--acc:#1f4fd8;
+--feito:#1a8a5a;--parcial:#c98a0b;--pendente:#6b7385;--bloqueado:#c2410c;--r:14px}
+@media(prefers-color-scheme:dark){:root{--bg:#10131a;--card:#181c26;--ink:#e8eaf0;--mut:#98a0b3;--line:#2a3040;--acc:#7da2ff;
+--feito:#3ccf91;--parcial:#f0b429;--pendente:#98a0b3;--bloqueado:#ff8a5c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+header{padding:48px 24px 28px;max-width:1100px;margin:auto}
+h1{font-size:34px;margin:0 0 6px;letter-spacing:-.02em}h1 span{color:var(--acc)}
+.sub{color:var(--mut);max-width:640px}
+main{max-width:1100px;margin:auto;padding:0 24px 80px}
+section{margin-top:44px}h2{font-size:20px;margin:0 0 4px}.lead{color:var(--mut);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:24px}
+.stat b{display:block;font-size:30px;letter-spacing:-.02em}.stat span{color:var(--mut);font-size:13px}
+.bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden;display:flex;margin-top:14px}
+.bar i{display:block;height:100%}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--mut)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px 12px;border-radius:99px;cursor:pointer;font:inherit;font-size:13px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input[type=search]{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:99px;font:inherit;font-size:13px;min-width:200px}
+.fase{margin:22px 0 8px;font-weight:600;color:var(--mut);font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:10px}
+.t{padding:13px 14px;border-left:4px solid var(--c)}
+.t .id{font-size:12px;color:var(--mut);display:flex;justify-content:space-between}
+.t .n{font-weight:600;margin:2px 0}.t .d{font-size:13px;color:var(--mut)}
+.tag{font-size:11px;font-weight:600;color:var(--c);text-transform:uppercase;letter-spacing:.04em}
+.flow{display:flex;gap:6px;flex-wrap:wrap;padding-bottom:8px;align-items:stretch}
+.st{flex:0 0 138px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.st:hover,.st[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 25%,transparent)}
+.st small{color:var(--mut);display:block;font-size:11px}.st b{font-size:13px}
+.arrow{align-self:center;color:var(--mut)}
+.side{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.info{margin-top:14px;min-height:62px}
+.mods{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.mod b{display:block}.mod small{color:var(--mut)}.mod em{display:block;font-style:normal;font-size:12px;margin-top:8px;color:var(--acc)}
+.sku{font:600 30px/1 ui-monospace,Consolas,monospace;letter-spacing:.08em;display:flex;flex-wrap:wrap;gap:2px;margin:14px 0}
+.sku span{padding:6px 7px;border-radius:8px;background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--c);border-bottom:3px solid var(--c)}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+label{font-size:12px;color:var(--mut);display:block}select,input[type=text]{width:100%;padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit}
+.keys{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut)}.keys i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+ul.todo{list-style:none;padding:0;margin:0;display:grid;gap:8px}ul.todo li{display:flex;gap:10px;padding:12px 14px}ul.todo li::before{content:"○";color:var(--bloqueado)}
+ul.todo small{display:block;color:var(--mut)}
+footer{max-width:1100px;margin:auto;padding:0 24px 40px;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Lacatoni <span>· Pré-encomenda</span></h1>
+  <p class="sub">Acompanhamento do desenvolvimento. Não é a interface final: mostra o que já existe no código, o que falta e o que depende de ti.</p>
+  <div class="stats" id="stats"></div>
+  <div class="card" style="margin-top:14px"><b>Progresso dos tickets</b><div class="bar" id="bar"></div><div class="legend" id="legend"></div></div>
+</header>
+<main>
+  <section>
+    <h2>Percurso de uma proposta</h2>
+    <p class="lead">O estado da proposta é <i>derivado</i> dos factos (versões, maquetes, SKUs, Sage): ninguém o edita à mão. Clica num estado.</p>
+    <div class="card"><div class="flow" id="flow"></div><div class="side" id="side"></div><div class="info" id="info"></div></div>
+  </section>
+
+  <section>
+    <h2>Tickets</h2>
+    <p class="lead">Estado de cada ticket do <code>docs/TICKETS.md</code>.</p>
+    <div class="chips" id="chips"></div>
+    <div id="tickets"></div>
+  </section>
+
+  <section>
+    <h2>Como se forma um código de artigo</h2>
+    <p class="lead">O gerador de SKU (PE-114) monta 15 caracteres a partir de segmentos do catálogo. Experimenta.</p>
+    <div class="card">
+      <div class="form">
+        <div><label>Ano (AA)</label><input type="text" id="f-aa" value="26" maxlength="2"></div>
+        <div><label>Prefixo (XX)</label><input type="text" id="f-xx" value="LC" maxlength="2"></div>
+        <div><label>Molde</label><input type="text" id="f-mo" value="012" maxlength="3"></div>
+        <div><label>Malha (MM)</label><input type="text" id="f-ml" value="CO" maxlength="2"></div>
+        <div><label>Cor A</label><input type="text" id="f-ca" value="AZ" maxlength="2"></div>
+        <div><label>Cor B</label><input type="text" id="f-cb" value="BR" maxlength="2"></div>
+        <div><label>Tamanho (TT)</label><input type="text" id="f-tt" value="XL" maxlength="2"></div>
+      </div>
+      <div class="sku" id="sku"></div>
+      <div class="keys" id="keys"></div>
+      <p class="lead" id="sku-msg" style="margin:12px 0 0"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Módulos</h2>
+    <p class="lead">Monólito modular: cada módulo só conhece os de que depende, e um teste de arquitetura garante-o.</p>
+    <div class="mods" id="mods"></div>
+  </section>
+
+  <section>
+    <h2>O que depende de ti</h2>
+    <p class="lead">Estes pontos bloqueiam ou condicionam trabalho. Detalhes em <code>docs/TODO-BLOQUEADOS.md</code>.</p>
+    <ul class="todo card" id="tuas" style="padding:10px"></ul>
+  </section>
+</main>
+<footer id="foot"></footer>
+<script src="dados.js"></script>
+<script>
+const D = window.ESTADO, $ = id => document.getElementById(id);
+const COR = {feito:"var(--feito)",parcial:"var(--parcial)",pendente:"var(--pendente)",bloqueado:"var(--bloqueado)"};
+const ROT = {feito:"Feito",parcial:"Parcial",pendente:"Por fazer",bloqueado:"Bloqueado"};
+const cont = k => D.tickets.filter(t => t[3] === k).length, total = D.tickets.length;
+
+$("stats").innerHTML = [[D.testes,"testes a passar"],[D.cobertura+" %","cobertura"],[D.modulos.length,"módulos"],[D.migracoes,"migrações SQL"],
+  [cont("feito")+" / "+total,"tickets feitos"]].map(([a,b])=>`<div class="card stat"><b>${a}</b><span>${b}</span></div>`).join("");
+$("bar").innerHTML = Object.keys(COR).map(k=>`<i style="width:${cont(k)/total*100}%;background:${COR[k]}" title="${ROT[k]}"></i>`).join("");
+$("legend").innerHTML = Object.keys(COR).map(k=>`<span><span class="dot" style="background:${COR[k]}"></span>${ROT[k]} ${cont(k)}</span>`).join("");
+
+// percurso
+const flow = D.estados.filter(e => e[4] <= 7 && e[5] === 0), side = D.estados.filter(e => e[5] === 1);
+const stBtn = e => `<button class="st" data-id="${e[0]}" aria-pressed="false"><b>${e[1]}</b><small>${e[3]}</small></button>`;
+$("flow").innerHTML = flow.map(stBtn).join('<span class="arrow">›</span>');
+$("side").innerHTML = side.map(stBtn).join("");
+function mostra(id){const e=D.estados.find(x=>x[0]===id);
+  document.querySelectorAll(".st").forEach(b=>b.setAttribute("aria-pressed",b.dataset.id===id));
+  $("info").innerHTML=`<b>${e[1]}</b> <small style="color:var(--mut)">(${e[0]} · ${e[3]})</small><br>${e[2]}`;}
+document.querySelectorAll(".st").forEach(b=>b.onclick=()=>mostra(b.dataset.id));
+mostra("em_preparacao");
+
+// tickets
+let filtro = "todos", q = "";
+$("chips").innerHTML = ["todos",...Object.keys(COR)].map(k=>`<button class="chip" data-k="${k}" aria-pressed="${k==="todos"}">${k==="todos"?"Todos":ROT[k]}</button>`).join("")
+  + '<input type="search" id="q" placeholder="Pesquisar…">';
+function render(){
+  const por = {};
+  D.tickets.filter(t=>(filtro==="todos"||t[3]===filtro)&&(t[1]+t[2]+t[4]).toLowerCase().includes(q)).forEach(t=>(por[t[0]]??=[]).push(t));
+  $("tickets").innerHTML = Object.entries(por).map(([f,ts])=>`<div class="fase">${f}</div><div class="grid">`+ts.map(t=>
+    `<div class="card t" style="--c:${COR[t[3]]}"><div class="id"><span>${t[1]}</span><span class="tag">${ROT[t[3]]}</span></div><div class="n">${t[2]}</div><div class="d">${t[4]}</div></div>`).join("")+"</div>").join("")
+    || '<p class="lead">Nada encontrado.</p>';
+}
+document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{filtro=c.dataset.k;document.querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",x===c));render()});
+$("q").oninput=e=>{q=e.target.value.toLowerCase();render()}; render();
+
+// gerador de SKU (espelha catalogo/codigos.py: AA XX MOL MM CC CC TT)
+const SEG=[["f-aa","AA","ano de aprovação","#6d5bd0"],["f-xx","XX","prefixo (catálogo)","#1f4fd8"],["f-mo","012","molde","#0f8a8a"],
+  ["f-ml","MM","malha","#1a8a5a"],["f-ca","CC","cor A","#c98a0b"],["f-cb","CC","cor B","#c2410c"],["f-tt","TT","tamanho","#b0306a"]];
+$("keys").innerHTML=SEG.map(s=>`<span><i style="background:${s[3]}"></i>${s[1]} ${s[2]}</span>`).join("");
+const LEN=[2,2,3,2,2,2,2];
+function sku(){let ok=true,out="";
+  SEG.forEach((s,i)=>{const v=$(s[0]).value.toUpperCase();if(v.length!==LEN[i]||!/^[A-Z0-9]+$/.test(v))ok=false;
+    out+=`<span style="--c:${s[3]}">${v||"·".repeat(LEN[i])}</span>`});
+  $("sku").innerHTML=out;
+  const aa=$("f-aa").value.toUpperCase(),xx=$("f-xx").value.toUpperCase(),mo=$("f-mo").value.toUpperCase(),ml=$("f-ml").value.toUpperCase(),c=$("f-ca").value.toUpperCase()+$("f-cb").value.toUpperCase();
+  $("sku-msg").innerHTML=ok?`Código válido (15 caracteres). Níveis: pai <b>${aa+xx+mo}</b> › malha <b>${aa+xx+mo+ml}</b> › cor <b>${aa+xx+mo+ml+c}</b> › SKU. Se o código já existir com os mesmos componentes, reutiliza-se; com outros componentes, é uma colisão e o lote inteiro é recusado.`
+    :"Faltam caracteres: AA, XX, malha, cores e tamanho têm 2; o molde tem 3.";}
+SEG.forEach(s=>$(s[0]).oninput=sku); sku();
+
+// módulos
+const dep = m => D.arestas.filter(a=>a[0]===m).map(a=>a[1]);
+$("mods").innerHTML=D.modulos.map(m=>`<div class="card mod"><b>${m[1]}</b><small>${m[2]}</small><em>${dep(m[0]).length?"depende de: "+dep(m[0]).join(", "):"sem dependências"}</em></div>`).join("");
+$("tuas").innerHTML=D.tuas.map(t=>`<li><div>${t[0]}<small>${t[1]}</small></div></li>`).join("");
+$("foot").textContent="Atualizado em "+D.atualizado+" · dados em frontend/dados.js";
+</script>
+</body>
+</html>
