@@ -83,6 +83,15 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Agendar `projetar_notificacoes` + `enviar_pendentes` | Falta o job periódico (fila já existe); chamar ambos num worker. Falhas ficam em `notificacao.erro`; após 5 tentativas deixa de tentar (falta alerta, PE-126). |
 | Destinatários | Papel (design, validador_sku) ou dono da proposta; a resolução de papel → endereços fica no adaptador. |
 
+### 3.000000 PE-105 / PE-107 (editor)
+
+| Item | Nota |
+| :--- | :--- |
+| Medição "10 linhas em ≤ 5 min" | Só com ≥ 2 comerciais reais; entra no piloto (PE-121). É o único critério do PE-107 que falta. |
+| Grelha com várias cores | Um pedido por cor; falha a meio deixa as cores anteriores gravadas (cada pedido é atómico, o conjunto não). |
+| Edição simultânea | Otimista por revisão (hash) + aviso a cada 8 s. Sem bloqueio pessimista nem merge: quem chega tarde recarrega. O preço (`/linhas/{id}/preco`) não exige revisão, mas altera-a, por isso a edição seguinte de outra pessoa é recusada. |
+| Browser | Sem testes automatizados de interface (Playwright só manual). |
+
 ### 3.00000 PE-112 (PDF e envio ao cliente)
 
 | Item | Nota |

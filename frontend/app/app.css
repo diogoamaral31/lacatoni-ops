@@ -43,3 +43,5 @@ tr.link{cursor:pointer}tr.link:hover td{background:var(--bg)}.num{text-align:rig
 .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}.kpi b{font-size:26px;display:block;letter-spacing:-.02em}
 .banner{background:var(--accs);color:var(--acc);padding:10px 14px;border-radius:10px;margin-bottom:16px;font-size:13px}
 .steps{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 4px}.steps span{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--mut)}.steps .on{background:var(--acc);color:#fff}.steps .done{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+
+.nowrap{white-space:nowrap}.warnbox{background:#fff8e1;margin:8px 0}

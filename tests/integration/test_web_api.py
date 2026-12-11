@@ -132,3 +132,46 @@ def test_prices_preview_and_import_need_permission(api: TestClient, conn: psycop
     assert api.get("/api/precos", headers=h(ana.id)).status_code == 200
     assert api.get("/api/clientes", headers=h(ana.id)).status_code == 200
     assert "cor" in api.get("/api/catalogos", headers=h(ana.id)).json()
+
+
+def _rascunho(api: TestClient, conn: psycopg.Connection) -> tuple[int, int, int, int]:
+    from tests.helpers import novo_sku
+    ana = novo_utilizador(conn, Papel.COMERCIAL)
+    cli = novo_cliente(conn)
+    pid = api.post("/api/propostas", json={"cliente_id": cli}, headers=h(ana.id)).json()["id"]
+    vid = api.get(f"/api/propostas/{pid}", headers=h(ana.id)).json()["versao"]
+    return ana.id, pid, vid, novo_sku(conn)
+
+
+def test_pe107_edit_remove_and_grid_with_revision(api: TestClient, conn: psycopg.Connection) -> None:
+    uid, pid, vid, sku = _rascunho(api, conn)
+    codigo = conn.execute("SELECT codigo FROM sku WHERE id = %s", (sku,)).fetchone()[0]  # type: ignore[index]
+    rev = api.get(f"/api/propostas/{pid}", headers=h(uid)).json()["revisao"]
+    # grelha: uma cor, várias quantidades
+    g = api.post(f"/api/versoes/{vid}/grelha", headers=h(uid), json={
+        "sku_codigo": codigo, "cor": "azbr", "preco_unit": "10", "quantidades": {"S": 5, "M": 0, "L": 7}, "revisao": rev})
+    assert g.status_code == 201 and len(g.json()["ids"]) == 2
+    d = api.get(f"/api/propostas/{pid}", headers=h(uid)).json()
+    assert d["revisao"] == g.json()["revisao"] and [(x["tamanho"], x["qtd"]) for x in d["linhas"]] == [("S", 5), ("L", 7)]
+    lid = d["linhas"][0]["id"]
+    # editar
+    p = api.patch(f"/api/linhas/{lid}", headers=h(uid), json={"qtd": 9, "revisao": d["revisao"]})
+    assert p.status_code == 200 and p.json()["revisao"] != d["revisao"]
+    # revisão antiga -> 409 e nada muda
+    assert api.patch(f"/api/linhas/{lid}", headers=h(uid), json={"qtd": 1, "revisao": d["revisao"]}).status_code == 409
+    assert api.delete(f"/api/linhas/{lid}", params={"revisao": d["revisao"]}, headers=h(uid)).status_code == 409
+    atual = api.get(f"/api/propostas/{pid}/revisao", headers=h(uid)).json()["revisao"]
+    assert atual == p.json()["revisao"]
+    # remover
+    assert api.delete(f"/api/linhas/{lid}", params={"revisao": atual}, headers=h(uid)).status_code == 200
+    assert [x["tamanho"] for x in api.get(f"/api/propostas/{pid}", headers=h(uid)).json()["linhas"]] == ["L"]
+
+
+def test_pe107_other_commercial_cannot_edit(api: TestClient, conn: psycopg.Connection) -> None:
+    uid, pid, vid, sku = _rascunho(api, conn)
+    codigo = conn.execute("SELECT codigo FROM sku WHERE id = %s", (sku,)).fetchone()[0]  # type: ignore[index]
+    rui = novo_utilizador(conn, Papel.COMERCIAL)
+    rev = api.get(f"/api/propostas/{pid}", headers=h(uid)).json()["revisao"]
+    r = api.post(f"/api/versoes/{vid}/grelha", headers=h(rui.id), json={
+        "sku_codigo": codigo, "cor": "AZBR", "preco_unit": "1", "quantidades": {"S": 1}, "revisao": rev})
+    assert r.status_code == 404                      # sem IDOR: a proposta nem existe para o Rui

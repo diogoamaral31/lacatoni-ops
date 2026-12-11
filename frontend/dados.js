@@ -2,7 +2,7 @@
 // estado: feito | parcial | pendente | bloqueado
 window.ESTADO = {
   atualizado: "2026-12-09",
-  testes: 466, cobertura: 93, migracoes: 12,
+  testes: 476, cobertura: 93, migracoes: 12,
   tickets: [
     // S1
     ["S1 · Fundações", "PE-001", "Medir baselines dos KPIs no pico", "bloqueado", "Precisa da leitura do Sage e do pico (dez–jan)."],
@@ -23,9 +23,9 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-102", "Catálogos de codificação", "feito", "Prefixo, molde, malha, cor, tamanho."],
     ["F1 · Propostas", "PE-103", "Modelo de proposta e versões", "feito", "Versões imutáveis, linhas, personalizações."],
     ["F1 · Propostas", "PE-104", "Máquina de estados", "feito", "Estado da proposta derivado; cobertura 100 %."],
-    ["F1 · Propostas", "PE-105", "Diff entre versões", "parcial", "Motor pronto; falta mostrá-lo na interface."],
+    ["F1 · Propostas", "PE-105", "Diff entre versões", "feito", "Motor, propriedade e visualização no editor."],
     ["F1 · Propostas", "PE-106", "Tabela de preços", "feito", "Importação tudo-ou-nada, vigências, teto de edição."],
-    ["F1 · Propostas", "PE-107", "Editor de proposta", "parcial", "Primeira versão da app em http://localhost:8000 (editor, resposta do cliente, Design, SKUs, preços, KPIs). Falta grelha cor×tamanho, edição simultânea e SSO."],
+    ["F1 · Propostas", "PE-107", "Editor de proposta", "parcial", "Grelha cor × tamanho, edição de linhas, diff e edição simultânea feitos; falta medir 10 linhas em ≤ 5 min com 2 comerciais."],
     ["F1 · Propostas", "PE-108", "Pipeline comercial", "pendente", "Próximo da lista."],
     ["F1 · Propostas", "PE-109", "Pesquisa e pedido de artigo novo", "feito", "Pesquisa registada, pedido com motivo."],
     ["F1 · Propostas", "PE-110", "Tarefas de Design e maquetes", "feito", "Maquetes imutáveis, C10, tempo em design."],

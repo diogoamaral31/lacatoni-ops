@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const eur = v => Number(v).toLocaleString("pt-PT", {style: "currency", currency: "EUR"});
 const dt = v => v ? new Date(v).toLocaleString("pt-PT", {dateStyle: "short", timeStyle: "short"}) : "—";
-let ME = null, CAT = null;
+let ME = null, CAT = null, REV = null, PID = null, POLL = null;
 
 const ESTADOS = {
   em_preparacao: ["Em preparação", ""], aguarda_design: ["Aguarda Design", "warn"], aguarda_cliente: ["Aguarda cliente", ""],
@@ -32,7 +32,8 @@ function toast(msg, err) {
   clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, err ? 6000 : 2600);
 }
 async function agir(fn, ok) {
-  try { const r = await fn(); if (ok) toast(ok); return r; } catch (e) { toast(e.message, true); throw e; }
+  try { const r = await fn(); if (ok) toast(ok); return r; }
+  catch (e) { toast(e.message, true); if (e.status === 409 && /alterada entretanto/.test(e.message) && PID) { fechar(); proposta(PID); } throw e; }
 }
 function modal(html, onReady) { $("#dialog").innerHTML = html; $("#modal").hidden = false; if (onReady) onReady($("#dialog")); }
 const fechar = () => { $("#modal").hidden = true; };
@@ -75,6 +76,7 @@ const rotas = [[/^#\/propostas\/(\d+)$/, p => proposta(+p[1])], [/^#\/propostas$
   [/^#\/design$/, () => design()], [/^#\/skus$/, () => skus()], [/^#\/precos$/, () => precos()], [/^#\/kpis$/, () => kpis()],
   [/^#\/notificacoes$/, () => notificacoes()]];
 async function rota() {
+  clearInterval(POLL);
   const h = location.hash || "#/propostas";
   $$("#nav a").forEach(a => a.classList.toggle("on", h.startsWith(a.dataset.h)));
   for (const [re, fn] of rotas) {
@@ -115,7 +117,8 @@ function linhaHtml(l, edita) {
   const pers = l.personalizacoes.length ? `<div class="small mut">${l.personalizacoes.map(p => esc(p.codigo + ": " + p.valor)).join(" · ")}</div>` : "";
   const preco = edita ? `<a href="#" class="ep" data-l="${l.id}">${eur(l.preco_unit)}</a>` : eur(l.preco_unit);
   const tag = l.preco_editado ? ' <span class="pill warn" title="preço editado à mão">editado</span>' : l.preco_tabela ? ' <span class="pill mut" title="preço de tabela">tabela</span>' : "";
-  return `<tr><td>${artigo}${pers}</td><td>${esc(l.cor)}</td><td>${esc(l.tamanho)}</td><td class="num">${l.qtd}</td><td class="num">${preco}${tag}</td><td class="num">${eur(l.qtd * l.preco_unit)}</td></tr>`;
+  const acoes = edita ? `<td class="num nowrap"><button class="btn s" data-el="${l.id}" title="Editar linha">✎</button> <button class="btn s d" data-rl="${l.id}" title="Remover linha">×</button></td>` : "";
+  return `<tr><td>${artigo}${pers}</td><td>${esc(l.cor)}</td><td>${esc(l.tamanho)}</td><td class="num">${l.qtd}</td><td class="num">${preco}${tag}</td><td class="num">${eur(l.qtd * l.preco_unit)}</td>${acoes}</tr>`;
 }
 function diffHtml(df) {
   if (!df || df.vazio) return "";
@@ -135,7 +138,9 @@ function designHtml(d, edita) {
 }
 
 async function proposta(id, versao) {
+  clearInterval(POLL);
   const d = await api(`/propostas/${id}` + (versao ? `?versao=${versao}` : ""));
+  REV = d.revisao; PID = id;
   const v = d.versoes.find(x => x.id === d.versao), ultima = d.versoes[d.versoes.length - 1];
   const rasc = v && v.estado === "rascunho", edita = rasc && d.e_dono && !d.cancelada, idx = ORDEM.indexOf(d.estado);
   const total = d.linhas.reduce((s, l) => s + l.qtd * Number(l.preco_unit), 0), acoes = [];
@@ -152,9 +157,10 @@ async function proposta(id, versao) {
     <div class="tabs">${d.versoes.map(x => `<span class="tab ${x.id === d.versao ? "on" : ""}" data-v="${x.id}">v${x.n} · ${VERSAO[x.estado][0]}</span>`).join("")}</div>
     <div class="grid2"><div>
       <div class="card"><div class="top" style="margin:0 0 8px"><h2>Linhas · ${esc(v ? v.tipo : "")} ${v && v.aa ? `<span class="pill ok">AA ${esc(v.aa)}</span>` : ""}</h2>
-        ${edita ? '<button class="btn s" id="add">+ Adicionar linha</button>' : ""}</div>
-        ${d.linhas.length ? `<table><tr><th>Artigo</th><th>Cor</th><th>Tam.</th><th class="num">Qtd</th><th class="num">Preço</th><th class="num">Subtotal</th></tr>
-        ${d.linhas.map(l => linhaHtml(l, edita)).join("")}<tr><td colspan="5" class="num"><b>Total</b></td><td class="num"><b>${eur(total)}</b></td></tr></table>` : '<div class="empty">Sem linhas.</div>'}</div>
+        ${edita ? '<div class="row"><button class="btn s" id="grelha">Grelha cor × tamanho</button><button class="btn s" id="add">+ Adicionar linha</button></div>' : ""}</div>
+        <div id="aviso-rev"></div>
+        ${d.linhas.length ? `<table><tr><th>Artigo</th><th>Cor</th><th>Tam.</th><th class="num">Qtd</th><th class="num">Preço</th><th class="num">Subtotal</th>${edita ? "<th></th>" : ""}</tr>
+        ${d.linhas.map(l => linhaHtml(l, edita)).join("")}<tr><td colspan="5" class="num"><b>Total</b></td><td class="num"><b>${eur(total)}</b></td>${edita ? "<td></td>" : ""}</tr></table>` : '<div class="empty">Sem linhas.</div>'}</div>
       ${diffHtml(d.diff)}${designHtml(d, edita)}
     </div><div>
       <div class="card"><h2>Versões</h2>${d.versoes.map(x => `<div style="margin-bottom:8px">${pill(x.estado, VERSAO)} <b>v${x.n}</b> <span class="mut small">${eur(x.total)}</span>
@@ -170,6 +176,13 @@ async function proposta(id, versao) {
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/cancelar`, {method: "POST", body: {motivo: $("#m", m).value}}); fechar(); proposta(id); }, "Proposta cancelada"); }));
   on("#a-resp", () => respostaDialog(id, ultima.id));
   on("#add", () => linhaDialog(id, v.id));
+  on("#grelha", () => grelhaDialog(id, v.id));
+  $$("[data-el]").forEach(b => { b.onclick = () => linhaEditDialog(id, d.linhas.find(l => l.id === +b.dataset.el)); });
+  $$("[data-rl]").forEach(b => { b.onclick = () => agir(async () => { const r = await api(`/linhas/${b.dataset.rl}?revisao=${REV}`, {method: "DELETE"}); REV = r.revisao; proposta(id, v.id); }, "Linha removida"); });
+  if (edita) POLL = setInterval(async () => {   // outra pessoa gravou? (PE-107: edição simultânea)
+    try { const r = await api(`/propostas/${id}/revisao?versao=${v.id}`);
+      if (r.revisao !== REV && $("#aviso-rev")) { clearInterval(POLL); $("#aviso-rev").innerHTML = '<div class="card warnbox">Outra pessoa alterou esta versão. <a href="#" id="rec">Recarregar</a> (as tuas alterações por gravar perdem-se).</div>'; $("#rec").onclick = e => { e.preventDefault(); proposta(id, v.id); }; }
+    } catch { /* offline: tenta no próximo ciclo */ } }, 8000);
   $$(".ep").forEach(a => { a.onclick = e => { e.preventDefault(); precoDialog(id, a.dataset.l); }; });
   $$("[data-tarefa]").forEach(b => { b.onclick = () => modal('<h2>Pedir maquete</h2><div class="f"><label>Briefing</label><textarea id="br" placeholder="Descreve a peça, emblema, cores…"></textarea></div><div class="row"><button class="btn p" id="ok">Pedir ao Design</button><button class="btn" onclick="fechar()">Cancelar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/design`, {method: "POST", body: {pedido_artigo_id: +b.dataset.tarefa, briefing: $("#br", m).value}}); fechar(); proposta(id); }, "Maquete pedida"); }); });
@@ -219,6 +232,45 @@ function precoDialog(pid, lid) {
       if (r.preco === null) throw new Error("Não há preço de tabela para esta linha");
       fechar(); proposta(pid); }, "Preço de tabela aplicado"); });
 }
+function persTexto(ps) { return ps.map(p => p.codigo + ":" + p.valor).join(", "); }
+function persLer(txt) { return txt.split(",").map(s => s.trim()).filter(Boolean).map(s => { const [codigo, ...r] = s.split(":"); return {codigo: codigo.trim().toUpperCase(), valor: r.join(":").trim()}; }); }
+function linhaEditDialog(pid, l) {
+  modal(`<h2>Editar linha</h2><p class="sub mono">${esc(l.sku || l.artigo_novo)}</p>
+    <div class="row"><div class="f"><label>Cor (CCCC)</label><input id="cor" class="mono" maxlength="4" value="${esc(l.cor)}"></div>
+    <div class="f"><label>Tamanho</label><select id="tam">${optCat("tamanho")}</select></div><div class="f"><label>Quantidade</label><input id="qtd" type="number" min="1" value="${l.qtd}"></div></div>
+    <div class="f"><label>Personalizações (NOME:Rui, NUMC:7)</label><input id="pers" value="${esc(persTexto(l.personalizacoes))}"></div>
+    <div class="row"><button class="btn p" id="ok">Guardar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    $("#tam", m).value = l.tamanho;
+    $("#ok", m).onclick = () => agir(async () => {
+      const r = await api(`/linhas/${l.id}`, {method: "PATCH", body: {cor: $("#cor", m).value, tamanho: $("#tam", m).value, qtd: +$("#qtd", m).value, personalizacoes: persLer($("#pers", m).value), revisao: REV}});
+      REV = r.revisao; fechar(); proposta(pid); }, "Linha atualizada"); });
+}
+function grelhaDialog(pid, vid) {
+  const tams = CAT.tamanho;
+  const linhaCor = () => `<tr><td><input class="mono cg" maxlength="4" placeholder="AZBR" style="width:80px"></td>${tams.map(t => `<td><input class="qg" data-t="${esc(t.codigo)}" type="number" min="0" style="width:62px"></td>`).join("")}</tr>`;
+  modal(`<h2>Grelha cor × tamanho</h2><p class="sub">Um artigo, várias cores e tamanhos de uma vez. Tamanhos vazios ou a 0 ficam de fora.</p>
+    <div class="tabs"><span class="tab on" data-m="e">Artigo existente</span><span class="tab" data-m="n">Artigo novo</span></div>
+    <div id="mx" class="f"><label>Código do artigo (15 caracteres)</label><input id="sku" class="mono" maxlength="15" placeholder="26LC012COAZBRXL"></div>
+    <div id="mn" class="f" hidden><label>ID do pedido de artigo novo</label><input id="pa" inputmode="numeric"></div>
+    <table id="gr"><tr><th>Cor</th>${tams.map(t => `<th class="num">${esc(t.codigo)}</th>`).join("")}</tr>${linhaCor()}</table>
+    <div class="row" style="margin:8px 0"><button class="btn s" id="mais">+ cor</button><div class="f" style="margin:0"><input id="pr" inputmode="decimal" placeholder="Preço unit. (vazio = tabela)"></div></div>
+    <div class="row"><button class="btn p" id="ok">Adicionar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    let modo = "e";
+    $$(".tab", m).forEach(t => { t.onclick = () => { modo = t.dataset.m; $$(".tab", m).forEach(x => x.classList.toggle("on", x === t)); $("#mx", m).hidden = modo !== "e"; $("#mn", m).hidden = modo !== "n"; }; });
+    $("#mais", m).onclick = () => $("#gr", m).insertAdjacentHTML("beforeend", linhaCor());
+    $("#ok", m).onclick = () => agir(async () => {
+      const cores = [...$$("#gr tr", m)].slice(1).map(tr => ({cor: $(".cg", tr).value.trim(), q: Object.fromEntries([...$$(".qg", tr)].map(i => [i.dataset.t, +i.value || 0]))}))
+        .filter(c => Object.values(c.q).some(x => x > 0));
+      if (!cores.length) throw new Error("Indica pelo menos uma quantidade");
+      if (cores.some(c => c.cor.length !== 4)) throw new Error("A cor tem 4 caracteres (CCCC)");
+      const preco = $("#pr", m).value.trim().replace(",", ".");
+      for (const c of cores) {
+        const body = {cor: c.cor, quantidades: c.q, revisao: REV, ...(preco ? {preco_unit: preco} : {})};
+        if (modo === "e") body.sku_codigo = $("#sku", m).value.trim().toUpperCase(); else body.pedido_artigo_id = +$("#pa", m).value;
+        REV = (await api(`/versoes/${vid}/grelha`, {method: "POST", body})).revisao;
+      }
+      fechar(); proposta(pid, vid); }, "Grelha adicionada"); });
+}
 function linhaDialog(pid, vid) {
   modal(`<h2>Adicionar linha</h2><div class="tabs"><span class="tab on" data-m="e">Artigo existente</span><span class="tab" data-m="n">Artigo novo</span></div>
     <div id="mx"><div class="f"><label>Código do artigo (15 caracteres, do Sage)</label><input id="sku" class="mono" maxlength="15" placeholder="26LC012COAZBRXL"></div>
@@ -232,9 +284,9 @@ function linhaDialog(pid, vid) {
     $$(".tab", m).forEach(t => { t.onclick = () => { modo = t.dataset.m; $$(".tab", m).forEach(x => x.classList.toggle("on", x === t)); $("#mx", m).hidden = modo !== "e"; $("#mn", m).hidden = modo !== "n"; }; });
     $("#ok", m).onclick = () => agir(async () => {
       const pers = $("#pers", m).value.split(",").map(s => s.trim()).filter(Boolean).map(s => { const [codigo, ...r] = s.split(":"); return {codigo: codigo.trim().toUpperCase(), valor: r.join(":").trim()}; });
-      const body = {cor: $("#cor", m).value, tamanho: $("#tam", m).value, qtd: +$("#qtd", m).value, personalizacoes: pers};
+      const body = {cor: $("#cor", m).value, tamanho: $("#tam", m).value, qtd: +$("#qtd", m).value, personalizacoes: pers, revisao: REV};
       if (modo === "e") body.sku_codigo = $("#sku", m).value.trim().toUpperCase(); else body.pedido_artigo_id = +$("#pa", m).value;
-      const r = await api(`/versoes/${vid}/linhas`, {method: "POST", body}); fechar(); proposta(pid);
+      const r = await api(`/versoes/${vid}/linhas`, {method: "POST", body}); REV = r.revisao; fechar(); proposta(pid, vid);
       if (r.preco_sugerido) toast("Preço de tabela aplicado: " + eur(r.preco_sugerido)); }, "Linha adicionada"); });
 }
 

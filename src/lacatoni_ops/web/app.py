@@ -227,6 +227,7 @@ def detalhe_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -
                      "total": str(_total(conn, v[0]))} for v in vers],
         "versao": alvo[0] if alvo else None,
         "linhas": _linhas(conn, alvo[0]) if alvo else [],
+        "revisao": com.revisao_da_versao(conn, alvo[0]) if alvo else None,
         "diff": _diff_json(com.diff_para_decisao(conn, alvo[0])) if alvo else None,
         "tarefas": tarefas, "eventos": eventos,
     }
@@ -246,6 +247,7 @@ class NovaLinha(BaseModel):
     qtd: int
     preco_unit: Decimal | None = None
     personalizacoes: list[dict[str, str]] = []
+    revisao: str | None = None   # se vier, só grava se ninguém alterou a versão entretanto
 
 
 @router.post("/versoes/{vid}/linhas", status_code=201)
@@ -254,6 +256,8 @@ def nova_linha(vid: int, body: NovaLinha, conn: Conn, u: User) -> dict[str, Any]
     _proposta_ou_404(conn, u, pid)
     if (body.sku_codigo is None) == (body.pedido_artigo_id is None):
         raise ValueError("indique um SKU existente ou um artigo novo")
+    if body.revisao is not None and body.revisao != com.revisao_da_versao(conn, vid):
+        raise com.ConflitoEdicao("a proposta foi alterada entretanto: recarrega antes de gravar")
     sku_id = cat.garantir_sku(conn, body.sku_codigo) if body.sku_codigo else None
     chave = f"L{int(datetime.now(UTC).timestamp() * 1000)}"
     lid = com.adicionar_linha(
@@ -264,7 +268,85 @@ def nova_linha(vid: int, body: NovaLinha, conn: Conn, u: User) -> dict[str, Any]
     if body.preco_unit is None:
         s = com.aplicar_preco_de_tabela(conn, linha_id=lid, autor=u, em=date.today())
         sugerido = str(s.valor) if s else None
-    return {"id": lid, "preco_sugerido": sugerido}
+    return {"id": lid, "preco_sugerido": sugerido, "revisao": com.revisao_da_versao(conn, vid)}
+
+
+class Grelha(BaseModel):
+    sku_codigo: str | None = None
+    pedido_artigo_id: int | None = None
+    cor: str
+    preco_unit: Decimal | None = None
+    quantidades: dict[str, int]
+    personalizacoes: list[dict[str, str]] = []
+    revisao: str
+
+
+@router.post("/versoes/{vid}/grelha", status_code=201)
+def nova_grelha(vid: int, body: Grelha, conn: Conn, u: User) -> dict[str, Any]:
+    """Uma cor × vários tamanhos de uma vez (tudo ou nada)."""
+    pid, _, _ = _versao_info(conn, vid)
+    _proposta_ou_404(conn, u, pid)
+    if (body.sku_codigo is None) == (body.pedido_artigo_id is None):
+        raise ValueError("indique um SKU existente ou um artigo novo")
+    sku_id = cat.garantir_sku(conn, body.sku_codigo) if body.sku_codigo else None
+    ids, rev = com.adicionar_grelha(
+        conn, versao_id=vid, autor=u, revisao=body.revisao, cor=body.cor, preco_unit=body.preco_unit or Decimal(0),
+        quantidades=body.quantidades, sku_id=sku_id, pedido_artigo_id=body.pedido_artigo_id,
+        personalizacoes=tuple(com.Personalizacao(p["codigo"], p["valor"]) for p in body.personalizacoes))
+    sugerido = None
+    if body.preco_unit is None:
+        for lid in ids:
+            s = com.aplicar_preco_de_tabela(conn, linha_id=lid, autor=u, em=date.today())
+            sugerido = str(s.valor) if s else sugerido
+        rev = com.revisao_da_versao(conn, vid)
+    return {"ids": ids, "revisao": rev, "preco_sugerido": sugerido}
+
+
+class EditarLinha(BaseModel):
+    qtd: int | None = None
+    cor: str | None = None
+    tamanho: str | None = None
+    personalizacoes: list[dict[str, str]] | None = None
+    revisao: str
+
+
+def _pid_da_linha(conn: psycopg.Connection, lid: int) -> int:
+    row = conn.execute("SELECT v.proposta_id FROM proposta_linha l JOIN proposta_versao v ON v.id = l.versao_id"
+                       " WHERE l.id = %s", (lid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "linha não encontrada")
+    return int(row[0])
+
+
+@router.patch("/linhas/{lid}")
+def editar_linha(lid: int, body: EditarLinha, conn: Conn, u: User) -> dict[str, str]:
+    _proposta_ou_404(conn, u, _pid_da_linha(conn, lid))
+    pers = None if body.personalizacoes is None else tuple(
+        com.Personalizacao(p["codigo"].upper(), p["valor"]) for p in body.personalizacoes)
+    rev = com.editar_linha(conn, linha_id=lid, autor=u, revisao=body.revisao, qtd=body.qtd, cor=body.cor,
+                           tamanho=body.tamanho, personalizacoes=pers)
+    return {"revisao": rev}
+
+
+@router.delete("/linhas/{lid}")
+def remover_linha(lid: int, revisao: str, conn: Conn, u: User) -> dict[str, str]:
+    _proposta_ou_404(conn, u, _pid_da_linha(conn, lid))
+    return {"revisao": com.remover_linha(conn, linha_id=lid, autor=u, revisao=revisao)}
+
+
+@router.get("/propostas/{pid}/revisao")
+def revisao_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -> dict[str, Any]:
+    """Leve, para a interface detetar que outra pessoa alterou a versão aberta."""
+    _proposta_ou_404(conn, u, pid)
+    if versao:
+        row = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s AND id = %s",
+                           (pid, versao)).fetchone()
+    else:
+        row = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s ORDER BY n DESC LIMIT 1",
+                           (pid,)).fetchone()
+    if row is None:
+        return {"versao": None, "revisao": None}
+    return {"versao": row[0], "revisao": com.revisao_da_versao(conn, row[0])}
 
 
 def _versao_info(conn: psycopg.Connection, vid: int) -> tuple[int, int, str]:

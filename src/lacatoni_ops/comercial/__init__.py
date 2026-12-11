@@ -21,6 +21,13 @@ from .diff import (
     diff,
     renderizar_texto,
 )
+from .edicao import (
+    ConflitoEdicao,
+    adicionar_grelha,
+    editar_linha,
+    remover_linha,
+    revisao_da_versao,
+)
 from .estados import (
     ESTADOS_DECIDIDOS,
     TRANSICOES_PROPOSTA,
@@ -86,6 +93,7 @@ __all__ = [
     "RespostaCliente", "ResultadoResposta", "TipoResposta", "VersaoNaoResolvida", "diff_para_decisao",
     "registar_resposta", "resolver_versao",
     "ErrosGeracao", "VerificacaoPendente", "gerar_skus_da_versao",
+    "ConflitoEdicao", "adicionar_grelha", "editar_linha", "remover_linha", "revisao_da_versao",
     "Aviso", "Divergencia", "ImportacaoInvalida", "PreVisualizacao", "PrecoRequerAprovacao",
     "PrecoSugerido", "RelatorioPersonalizacoes", "aplicar_preco_de_tabela", "definir_preco_linha",
     "importar_precos", "pre_visualizar", "preco_para", "validar_personalizacoes",

@@ -1,0 +1,112 @@
+"""PE-107: edição das linhas de um rascunho com deteção de edição simultânea.
+
+Cada versão tem uma *revisão* (hash do conteúdo das linhas). Quem edita envia a revisão que viu;
+se entretanto outra pessoa gravou, a revisão difere e a escrita é recusada (`ConflitoEdicao`),
+por isso nenhuma alteração se perde em silêncio. A verificação e a escrita acontecem na mesma
+transação, com a proposta bloqueada (C16).
+"""
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import psycopg
+
+from lacatoni_ops.platform.authz import Acao, Utilizador, exigir, exigir_dono
+
+from .diff import Personalizacao
+from .repo import adicionar_linha
+from .servico import Conflito, _bloquear_proposta
+
+
+class ConflitoEdicao(Conflito):
+    """A versão mudou desde que a pessoa a viu."""
+
+
+def revisao_da_versao(conn: psycopg.Connection, versao_id: int) -> str:
+    h = hashlib.sha256()
+    for r in conn.execute(
+            "SELECT l.linha_key, l.ordem, l.sku_id, l.pedido_artigo_id, l.cor, l.tamanho, l.qtd, l.preco_unit,"
+            " coalesce((SELECT string_agg(p.codigo || '=' || p.valor, '|' ORDER BY p.ordem)"
+            "           FROM personalizacao p WHERE p.linha_id = l.id), '')"
+            " FROM proposta_linha l WHERE l.versao_id = %s ORDER BY l.linha_key", (versao_id,)):
+        h.update(repr((r[0], r[1], r[2], r[3], r[4], r[5], r[6], Decimal(r[7]).normalize(), r[8])).encode())
+    return h.hexdigest()[:16]
+
+
+def _abrir(conn: psycopg.Connection, versao_id: int, autor: Utilizador, revisao: str) -> int:
+    """Dentro da transação: dono, proposta bloqueada, revisão atual. Devolve o id da proposta."""
+    exigir(autor, Acao.EDITAR_PROPOSTA)
+    row = conn.execute("SELECT proposta_id FROM proposta_versao WHERE id = %s", (versao_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"versão {versao_id} não existe")
+    pid = int(row[0])
+    dono, cancelada = _bloquear_proposta(conn, pid)
+    exigir_dono(autor, dono)
+    if cancelada:
+        raise Conflito("proposta cancelada")
+    if revisao_da_versao(conn, versao_id) != revisao:
+        raise ConflitoEdicao("a proposta foi alterada entretanto: recarrega antes de gravar")
+    return pid
+
+
+def _versao_da_linha(conn: psycopg.Connection, linha_id: int) -> int:
+    row = conn.execute("SELECT versao_id FROM proposta_linha WHERE id = %s", (linha_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"linha {linha_id} não existe")
+    return int(row[0])
+
+
+def _gravar_personalizacoes(conn: psycopg.Connection, linha_id: int, pers: Sequence[Personalizacao]) -> None:
+    conn.execute("DELETE FROM personalizacao WHERE linha_id = %s", (linha_id,))
+    for i, p in enumerate(pers, start=1):
+        conn.execute("INSERT INTO personalizacao (linha_id, ordem, codigo, valor) VALUES (%s, %s, %s, %s)",
+                     (linha_id, i, p.codigo, p.valor))
+
+
+def editar_linha(conn: psycopg.Connection, *, linha_id: int, autor: Utilizador, revisao: str,
+                 qtd: int | None = None, cor: str | None = None, tamanho: str | None = None,
+                 personalizacoes: Sequence[Personalizacao] | None = None) -> str:
+    """Muda só os campos dados (None = não mexer). Devolve a nova revisão."""
+    if qtd is not None and qtd < 1:
+        raise ValueError("quantidade tem de ser ≥ 1")
+    versao_id = _versao_da_linha(conn, linha_id)
+    with conn.transaction():
+        _abrir(conn, versao_id, autor, revisao)
+        conn.execute("UPDATE proposta_linha SET qtd = coalesce(%s, qtd), cor = coalesce(%s, cor),"
+                     " tamanho = coalesce(%s, tamanho) WHERE id = %s",
+                     (qtd, cor.upper() if cor else None, tamanho.upper() if tamanho else None, linha_id))
+        if personalizacoes is not None:
+            _gravar_personalizacoes(conn, linha_id, personalizacoes)
+        return revisao_da_versao(conn, versao_id)
+
+
+def remover_linha(conn: psycopg.Connection, *, linha_id: int, autor: Utilizador, revisao: str) -> str:
+    versao_id = _versao_da_linha(conn, linha_id)
+    with conn.transaction():
+        _abrir(conn, versao_id, autor, revisao)
+        conn.execute("DELETE FROM proposta_linha WHERE id = %s", (linha_id,))
+        return revisao_da_versao(conn, versao_id)
+
+
+def adicionar_grelha(conn: psycopg.Connection, *, versao_id: int, autor: Utilizador, revisao: str,
+                     cor: str, preco_unit: Decimal, quantidades: Mapping[str, int],
+                     sku_id: int | None = None, pedido_artigo_id: int | None = None,
+                     personalizacoes: Sequence[Personalizacao] = ()) -> tuple[list[int], str]:
+    """Uma cor com várias quantidades por tamanho: cria uma linha por tamanho com quantidade > 0,
+    tudo ou nada. Devolve (ids das linhas, nova revisão)."""
+    if any(q < 0 for q in quantidades.values()):
+        raise ValueError("quantidades negativas")
+    pedidas = [(t, q) for t, q in quantidades.items() if q > 0]
+    if not pedidas:
+        raise ValueError("indica pelo menos uma quantidade")
+    base = int(datetime.now(UTC).timestamp() * 1000)
+    with conn.transaction():
+        _abrir(conn, versao_id, autor, revisao)
+        ids = [adicionar_linha(conn, versao_id=versao_id, linha_key=f"L{base}-{i}", cor=cor.upper(),
+                               tamanho=t.upper(), qtd=q, preco_unit=preco_unit, sku_id=sku_id,
+                               pedido_artigo_id=pedido_artigo_id, personalizacoes=personalizacoes)
+               for i, (t, q) in enumerate(pedidas)]
+        return ids, revisao_da_versao(conn, versao_id)
