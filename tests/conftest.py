@@ -8,6 +8,7 @@ import pytest
 
 from lacatoni_ops.platform.migrate import migrate
 
+os.environ.setdefault("LACATONI_ENV", "test")      # sem isto a app trata o ambiente como produção (falha fechado)
 TEST_URL = os.environ.get("LACATONI_TEST_DATABASE_URL")
 
 

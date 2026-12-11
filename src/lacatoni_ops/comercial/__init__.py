@@ -23,6 +23,7 @@ from .diff import (
 )
 from .edicao import (
     ConflitoEdicao,
+    abrir_edicao,
     adicionar_grelha,
     editar_linha,
     remover_linha,
@@ -64,7 +65,7 @@ from .precos import (
     pre_visualizar,
     preco_para,
 )
-from .repo import adicionar_linha, carregar_factos, carregar_snapshot, diff_versoes
+from .repo import adicionar_linha, carregar_factos, carregar_factos_em_lote, carregar_snapshot, diff_versoes
 from .resposta import (
     RespostaCliente,
     ResultadoResposta,
@@ -93,7 +94,7 @@ __all__ = [
     "RespostaCliente", "ResultadoResposta", "TipoResposta", "VersaoNaoResolvida", "diff_para_decisao",
     "registar_resposta", "resolver_versao",
     "ErrosGeracao", "VerificacaoPendente", "gerar_skus_da_versao",
-    "ConflitoEdicao", "adicionar_grelha", "editar_linha", "remover_linha", "revisao_da_versao",
+    "carregar_factos_em_lote", "ConflitoEdicao", "abrir_edicao", "adicionar_grelha", "editar_linha", "remover_linha", "revisao_da_versao",
     "Aviso", "Divergencia", "ImportacaoInvalida", "PreVisualizacao", "PrecoRequerAprovacao",
     "PrecoSugerido", "RelatorioPersonalizacoes", "aplicar_preco_de_tabela", "definir_preco_linha",
     "importar_precos", "pre_visualizar", "preco_para", "validar_personalizacoes",

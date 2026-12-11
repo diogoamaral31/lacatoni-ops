@@ -22,7 +22,7 @@ TABELA_MODULO = {
     "tabela_preco": "comercial", "preco": "comercial", "cliente_prefixo": "comercial",
     "pesquisa_artigo": "catalogo", "artigo_pai": "catalogo", "artigo_malha": "catalogo",
     "artigo_cor": "catalogo", "notificacao": "comunicacao", "envio_versao": "comunicacao", "design_tarefa": "design", "design_anexo": "design",
-    "kpi_baseline": "kpi", "maquete": "design", "maquete_alteracao": "design", "versao_maquete": "design",
+    "kpi_baseline": "kpi", "pipeline_limiar": "pipeline", "maquete": "design", "maquete_alteracao": "design", "versao_maquete": "design",
 }
 
 

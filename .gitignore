@@ -228,3 +228,8 @@ var/
 
 # Artefactos locais
 .playwright-mcp/
+
+# deploy: imagem em curso (estado do servidor, não do repositório)
+deploy/.imagem-atual
+# pasta lixo criada por um caminho Windows mal escapado ("C" + U+F03A)
+C/

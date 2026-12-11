@@ -28,6 +28,7 @@ class Acao(StrEnum):
     VALIDAR_SKU = "validar_sku"
     GERIR_CATALOGOS = "gerir_catalogos"
     GERIR_PRECOS = "gerir_precos"
+    GERIR_PIPELINE = "gerir_pipeline"
     ALTERAR_FLAG = "alterar_flag"
     GERIR_UTILIZADORES = "gerir_utilizadores"
     VER_AUDITORIA = "ver_auditoria"
@@ -47,6 +48,7 @@ MATRIZ: dict[Acao, frozenset[Papel]] = {
     A.VALIDAR_SKU: frozenset({P.VALIDADOR_SKU}),
     A.GERIR_CATALOGOS: frozenset({P.ADMINISTRACAO}),
     A.GERIR_PRECOS: frozenset({P.ADMINISTRACAO}),
+    A.GERIR_PIPELINE: frozenset({P.ADMINISTRACAO}),
     A.ALTERAR_FLAG: frozenset({P.ADMINISTRACAO}),
     A.GERIR_UTILIZADORES: frozenset({P.ADMINISTRACAO}),
     A.VER_AUDITORIA: frozenset({P.ADMINISTRACAO}),

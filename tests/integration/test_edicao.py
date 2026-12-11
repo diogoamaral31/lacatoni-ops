@@ -7,6 +7,7 @@ import psycopg
 import pytest
 
 from lacatoni_ops.comercial import (
+    Conflito,
     ConflitoEdicao,
     Personalizacao,
     adicionar_grelha,
@@ -125,5 +126,5 @@ def test_only_the_owner_edits_and_only_drafts(conn: psycopg.Connection) -> None:
     with pytest.raises(Recusado):
         remover_linha(conn, linha_id=lid, autor=rui, revisao=rev)
     enviar_versao(conn, versao_id=c.vid, autor=c.ana, email_envio_id="<m1@x>")
-    with pytest.raises(psycopg.Error):     # a versão enviada é imutável (trigger)
+    with pytest.raises(Conflito, match="rascunhos"):     # só se editam rascunhos (e o trigger é a rede de segurança)
         editar_linha(conn, linha_id=lid, autor=c.ana, revisao=revisao_da_versao(conn, c.vid), qtd=1)

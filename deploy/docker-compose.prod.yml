@@ -1,0 +1,28 @@
+# Compose de staging/produção. Os segredos são ficheiros montados pelo cofre (padrão NOME_FILE).
+# Uso: IMAGE=ghcr.io/<org>/lacatoni-ops:<tag> docker compose -f deploy/docker-compose.prod.yml up -d
+services:
+  app:
+    image: ${IMAGE:?defina IMAGE}
+    restart: unless-stopped
+    read_only: true                          # a app só escreve no volume e em /tmp
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:8000:8000"]          # só atrás do proxy TLS
+    environment:
+      LACATONI_ENV: prod
+      LACATONI_DATABASE_URL_FILE: /run/secrets/database_url
+      LACATONI_STORAGE_SECRET_FILE: /run/secrets/storage_secret
+      # rotação sem downtime: ficheiro com o segredo anterior (criar só durante a rotação; ver runbook)
+      LACATONI_STORAGE_SECRET_ANTERIOR_FILE: /run/secrets/storage_secret_anterior
+      LACATONI_METRICS_TOKEN_FILE: /run/secrets/metrics_token
+      LACATONI_CREDENCIAIS_EXPIRAM: ${LACATONI_CREDENCIAIS_EXPIRAM:-}
+    volumes: ["storage:/app/var/storage"]
+    secrets: [database_url, storage_secret, storage_secret_anterior, metrics_token]
+volumes:
+  storage: {}
+secrets:
+  database_url: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/database_url}
+  storage_secret: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/storage_secret}
+  storage_secret_anterior: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/storage_secret_anterior}   # vazio fora de rotações
+  metrics_token: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/metrics_token}

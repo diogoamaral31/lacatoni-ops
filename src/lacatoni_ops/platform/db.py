@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import os
-
 import psycopg
 from psycopg.rows import dict_row
 
+from .segredos import ler_segredo
+
 
 def database_url() -> str:
-    url = os.environ.get("LACATONI_DATABASE_URL")
+    url = ler_segredo("LACATONI_DATABASE_URL")
     if not url:
         raise RuntimeError("LACATONI_DATABASE_URL não definida (ver .env.example)")
     return url

@@ -83,6 +83,27 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Agendar `projetar_notificacoes` + `enviar_pendentes` | Falta o job periódico (fila já existe); chamar ambos num worker. Falhas ficam em `notificacao.erro`; após 5 tentativas deixa de tentar (falta alerta, PE-126). |
 | Destinatários | Papel (design, validador_sku) ou dono da proposta; a resolução de papel → endereços fica no adaptador. |
 
+### 3.0000000 PE-108 / PE-123 / PE-125 / PE-126 / PE-127
+
+| Item | Nota |
+| :--- | :--- |
+| PE-108 · "desde quando" | É a data do último evento de **transição** da proposta (criação, versão criada/enviada/decidida/substituída, maquete pedida/entregue, SKUs gerados, cancelamento); preço editado, lembrete, dúvida, flag e limiares não repõem o relógio. A validação de SKUs só deixa rasto na auditoria, por isso o tempo em "A registar no Sage" conta desde a geração dos SKUs (emitir um evento ao validar fecharia isto). |
+| PE-108 · estados Sage | `registada` deriva-se de `proposta_sage_doc` (documento ATIVO); `erro_sage` e `em_producao` ficam por derivar até existir a Bridge (PE-201): o limiar de `erro_sage` ainda não dispara. Uma proposta aprovada sem documento fica em "A registar no Sage" e sobe a "Parada" ao fim de 16 h úteis: é o comportamento desejado enquanto a Bridge não existe. |
+| PE-108 · volume | As propostas não canceladas carregam-se todas e filtram-se/paginam-se em Python (número de pedidos constante, medido). Com muito histórico, passar o filtro de estados terminais para SQL ou materializar o estado. |
+| PE-108 · limiares | Valores iniciais por omissão (migração 0013): confirmar com os comerciais e ajustar na interface. |
+| PE-123 · produção | A consequência de `malha.processo_padrao` para o módulo de produção continua sem ticket até a Q12 ser respondida; por isso o PE-123 fica **parcial**. Alterar o processo de uma malha muda a sugestão também para SKUs existentes (a produção lê o valor ao vivo): a auditoria guarda o valor anterior. Falta um filtro por "valor usado" na interface. |
+| PE-125 · infraestrutura | Faltam os servidores de staging e produção, as chaves SSH/ambientes do GitHub e o **rollback ensaiado** (o `deploy.sh` faz rollback para a imagem anterior, mas só foi testado em sintaxe). O workflow `cd.yml` termina em passos por configurar. |
+| PE-125 · migrações | Ensaiar cada migração numa cópia da base antes de produção (procedimento no runbook; ainda não automatizado). |
+| PE-126 · plantão | Sonda de uptime externa, regras de alerta e canal de plantão (PE-214) são configuração fora do código. Os alertas só existem em `/api/alertas` e `/metrics`; nada envia notificações sozinho. |
+| PE-126 · ingestão | O alerta de falha de ingestão de emails só faz sentido quando a ingestão existir (F3). |
+| PE-127 · cofre | A app lê ficheiros montados (`*_FILE`); falta escolher e montar o cofre real (Key Vault na UE com rotação e auditoria). A rotação de um segredo sem downtime está testada para o `LACATONI_STORAGE_SECRET`; os restantes segredos futuros (Graph, SSO) devem seguir o mesmo padrão. |
+| PE-126 · traces | Só existe `X-Request-ID` (e vai nos logs); não há traces distribuídos (OpenTelemetry). Entra com a Bridge/ingestão. |
+| PE-126 · alerta de erros | Janela deslizante de 15 min **por processo** (memória); com várias réplicas cada uma alerta pelas suas. A regra definitiva fica no Prometheus (`rate(http_erros_5xx_total[15m])`). |
+| PE-125 · pico | "Ficheiros de contrato nunca passam no pico" não é imposto por código: a guarda de pico bloqueia o deploy inteiro sem janela acordada; o ficheiro de contrato precisa de revisão humana. |
+| PE-125 · índice em `evento` | A 0013 cria `evento_proposta_quando_idx` sem `CONCURRENTLY` (a migração corre numa só transação). Com a tabela pequena é imediato; com muitos eventos, criar o índice à parte em janela acordada. |
+| PE-127 · rotação | O `LACATONI_STORAGE_SECRET_ANTERIOR` lê-se a cada pedido (sem reinício); o compose de produção monta o ficheiro `storage_secret_anterior` (vazio fora de rotações). Em produção a app só arranca se o anterior também tiver ≥ 32 bytes. |
+| PE-127 · KMS dos comandos | Existe só a porta `AssinadorComandos` e o `SemAssinador`; a assinatura real entra com o PE-201. |
+
 ### 3.000000 PE-105 / PE-107 (editor)
 
 | Item | Nota |

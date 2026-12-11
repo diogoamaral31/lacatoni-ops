@@ -175,3 +175,171 @@ def test_pe107_other_commercial_cannot_edit(api: TestClient, conn: psycopg.Conne
     r = api.post(f"/api/versoes/{vid}/grelha", headers=h(rui.id), json={
         "sku_codigo": codigo, "cor": "AZBR", "preco_unit": "1", "quantidades": {"S": 1}, "revisao": rev})
     assert r.status_code == 404                      # sem IDOR: a proposta nem existe para o Rui
+
+
+# ---------------------------------------------------------------- PE-108 / PE-123 / PE-125 / PE-126
+def test_pipeline_endpoint_and_thresholds(api: TestClient, conn: psycopg.Connection) -> None:
+    ana, adm = novo_utilizador(conn, Papel.COMERCIAL), novo_utilizador(conn, Papel.ADMINISTRACAO)
+    pid = api.post("/api/propostas", json={"cliente_id": novo_cliente(conn)}, headers=h(ana.id)).json()["id"]
+    r = api.get("/api/pipeline", headers=h(ana.id)).json()
+    assert r["total"] == 1 and r["itens"][0]["id"] == pid and r["itens"][0]["espera_de"]
+    assert api.get("/api/pipeline", params={"estado": "cancelada"}, headers=h(ana.id)).status_code == 422
+    assert any(x["estado"] == "aguarda_cliente" for x in api.get("/api/pipeline/limiares", headers=h(ana.id)).json())
+    corpo = {"atencao_h": 1, "critico_h": 3}
+    assert api.put("/api/pipeline/limiares/aguarda_cliente", json=corpo, headers=h(ana.id)).status_code == 403
+    assert api.put("/api/pipeline/limiares/aguarda_cliente", json=corpo, headers=h(adm.id)).status_code == 200
+    assert api.put("/api/pipeline/limiares/aguarda_cliente", json={"atencao_h": 5, "critico_h": 2},
+                   headers=h(adm.id)).status_code == 422
+
+
+def test_catalog_maintenance_endpoints(api: TestClient, conn: psycopg.Connection) -> None:
+    ana, adm = novo_utilizador(conn, Papel.COMERCIAL), novo_utilizador(conn, Papel.ADMINISTRACAO)
+    assert api.get("/api/manutencao/catalogos/cor", headers=h(ana.id)).status_code == 403
+    assert api.post("/api/manutencao/catalogos/cor", json={"codigo": "q4", "nome": "Quatro"}, headers=h(ana.id)).status_code == 403
+    assert api.post("/api/manutencao/catalogos/cor", json={"codigo": "q4", "nome": "Quatro"}, headers=h(adm.id)).status_code == 201
+    assert api.post("/api/manutencao/catalogos/cor", json={"codigo": "Q4", "nome": "Outra"}, headers=h(adm.id)).status_code == 409
+    assert api.patch("/api/manutencao/catalogos/cor/Q4", json={"nome": "Quatro B"}, headers=h(adm.id)).status_code == 200
+    assert api.post("/api/manutencao/catalogos/cor/Q4/ativo", json={"ativo": False}, headers=h(adm.id)).status_code == 200
+    v = next(x for x in api.get("/api/manutencao/catalogos/cor", headers=h(adm.id)).json() if x["codigo"] == "Q4")
+    assert v["nome"] == "Quatro B" and v["ativo"] is False
+    assert api.get("/api/manutencao/catalogos/inventado", headers=h(adm.id)).status_code == 422
+
+
+def test_health_ready_metrics_and_alerts(api: TestClient, conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert api.get("/healthz").json() == {"estado": "ok"}
+    assert api.get("/readyz").json() == {"estado": "pronto"}
+    r = api.get("/healthz")
+    assert r.headers["X-Request-ID"]
+    assert api.get("/metrics").status_code == 404                       # sem token configurado, não existe
+    monkeypatch.setenv("LACATONI_METRICS_TOKEN", "t" * 20)
+    assert api.get("/metrics", headers={"Authorization": "Bearer errado"}).status_code == 401
+    txt = api.get("/metrics", headers={"Authorization": "Bearer " + "t" * 20}).text
+    assert "http_pedidos_total" in txt and "lacatoni_jobs_pendentes" in txt
+    ana, adm = novo_utilizador(conn, Papel.COMERCIAL), novo_utilizador(conn, Papel.ADMINISTRACAO)
+    assert api.get("/api/alertas", headers=h(ana.id)).status_code == 403
+    monkeypatch.setenv("LACATONI_CREDENCIAIS_EXPIRAM", "graph=2020-01-01")
+    assert [a["codigo"] for a in api.get("/api/alertas", headers=h(adm.id)).json()] == ["credencial_expirada"]
+
+
+def test_metrics_and_logs_never_carry_the_url_with_personal_data(api: TestClient, conn: psycopg.Connection,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LACATONI_METRICS_TOKEN", "t" * 20)
+    ana = novo_utilizador(conn, Papel.COMERCIAL)
+    api.get("/api/propostas", params={"q": "rui@clube.pt"}, headers=h(ana.id))
+    assert "rui@clube.pt" not in api.get("/metrics", headers={"Authorization": "Bearer " + "t" * 20}).text
+
+
+def test_production_refuses_to_start_with_dev_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LACATONI_ENV", "prod")
+    monkeypatch.setenv("LACATONI_DEV_LOGIN", "1")
+    with pytest.raises(RuntimeError, match="DEV_LOGIN"):
+        criar_app()
+
+
+# ---------------------------------------------------------------- correções da revisão
+def test_metrics_token_non_ascii_is_401_not_500(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LACATONI_METRICS_TOKEN", "t" * 20)
+    r = api.get("/metrics", headers={"Authorization": "Bearer é".encode("latin-1")})
+    assert r.status_code == 401
+
+
+def test_metrics_token_can_come_from_a_file(api: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    f = tmp_path / "tok"
+    f.write_text("k" * 24 + "\n")
+    monkeypatch.setenv("LACATONI_METRICS_TOKEN_FILE", str(f))
+    assert api.get("/metrics", headers={"Authorization": "Bearer " + "k" * 24}).status_code == 200
+
+
+def test_readyz_does_not_leak_migration_names_or_error_class(api: TestClient, conn: psycopg.Connection) -> None:
+    r = api.get("/readyz")
+    assert r.status_code == 200 and "em_falta" not in r.text
+
+
+def test_unhandled_error_is_json_500_with_request_id_and_counts_as_5xx(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from lacatoni_ops.platform.observabilidade import METRICAS
+    webapp = sys.modules["lacatoni_ops.web.app"]       # `lacatoni_ops.web.app` como atributo é a instância FastAPI
+    cliente = TestClient(criar_app(), raise_server_exceptions=False)
+    antes = METRICAS.eventos_na_janela("http_erros_5xx", 60)
+    monkeypatch.setattr(webapp, "database_url", lambda: (_ for _ in ()).throw(RuntimeError("sem db segredo")))
+    r = cliente.get("/api/dev/utilizadores")
+    assert r.status_code == 500 and r.headers["X-Request-ID"] and "segredo" not in r.text
+    assert METRICAS.eventos_na_janela("http_erros_5xx", 60) == antes + 1
+
+
+def test_unknown_http_methods_do_not_create_metric_labels(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LACATONI_METRICS_TOKEN", "t" * 20)
+    api.request("FOOBAR", "/api/me")
+    txt = api.get("/metrics", headers={"Authorization": "Bearer " + "t" * 20}).text
+    assert "FOOBAR" not in txt and 'metodo="OUTRO"' in txt
+
+
+def test_openapi_docs_only_outside_production(api: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    assert api.get("/api/docs").status_code == 200
+    monkeypatch.setenv("LACATONI_ENV", "prod")
+    monkeypatch.delenv("LACATONI_DEV_LOGIN")
+    monkeypatch.setenv("LACATONI_STORAGE_SECRET", "s" * 40)
+    monkeypatch.setenv("LACATONI_DATABASE_URL", "postgresql://u:forte@h/" + "x")
+    prod = TestClient(criar_app())
+    assert prod.get("/api/docs").status_code == 404 and prod.get("/api/openapi.json").status_code == 404
+
+
+@pytest.mark.parametrize("corpo", [
+    {"cor": "AZBR", "tamanho": "S", "qtd": 0}, {"cor": "AZBR", "tamanho": "S", "qtd": 10**12},
+    {"cor": "AZBR", "tamanho": "S", "qtd": 1, "preco_unit": "-1"}, {"cor": "AZBR", "tamanho": "S", "qtd": 1, "preco_unit": "1e30"},
+    {"cor": "AZBR", "tamanho": "S", "qtd": 1, "preco_unit": "NaN"},
+    {"cor": "x" * 50, "tamanho": "S", "qtd": 1},
+    {"cor": "AZBR", "tamanho": "S", "qtd": 1, "personalizacoes": [{"valor": "só valor"}]},
+    {"cor": "AZBR", "tamanho": "S", "qtd": 1, "personalizacoes": [{"codigo": "A", "valor": "v"}] * 21},
+])
+def test_line_payload_limits(api: TestClient, conn: psycopg.Connection, corpo: dict[str, object]) -> None:
+    uid, pid, vid, sku = _rascunho(api, conn)
+    codigo = conn.execute("SELECT codigo FROM sku WHERE id = %s", (sku,)).fetchone()[0]  # type: ignore[index]
+    r = api.post(f"/api/versoes/{vid}/linhas", headers=h(uid), json={"sku_codigo": codigo, **corpo})
+    assert r.status_code == 422, r.text
+
+
+def test_grid_limits_and_duplicate_sizes(api: TestClient, conn: psycopg.Connection) -> None:
+    uid, pid, vid, sku = _rascunho(api, conn)
+    codigo = conn.execute("SELECT codigo FROM sku WHERE id = %s", (sku,)).fetchone()[0]  # type: ignore[index]
+    rev = api.get(f"/api/propostas/{pid}", headers=h(uid)).json()["revisao"]
+
+    def post(qs: dict[str, int]) -> int:
+        return api.post(f"/api/versoes/{vid}/grelha", headers=h(uid), json={
+            "sku_codigo": codigo, "cor": "AZBR", "preco_unit": "1", "quantidades": qs, "revisao": rev}).status_code
+    assert post({"S": 1, "s": 2}) == 422                                  # o mesmo tamanho em duas grafias
+    assert post({f"T{i}": 1 for i in range(31)}) == 422                   # demasiadas entradas
+    assert post({"S": 10**12}) == 422
+    assert post({"S": -1}) == 422
+
+
+def test_database_errors_are_4xx_not_500(api: TestClient, conn: psycopg.Connection) -> None:
+    adm = novo_utilizador(conn, Papel.ADMINISTRACAO)
+    # código com formato inválido para o catálogo: 422 (validado no domínio)
+    assert api.post("/api/manutencao/catalogos/molde", json={"codigo": "AB", "nome": "x"}, headers=h(adm.id)).status_code == 422
+    assert api.post("/api/manutencao/catalogos/cor", json={"codigo": "ABC", "nome": "x"}, headers=h(adm.id)).status_code == 422
+    # limiares fora de limites / não finitos
+    for corpo in ({"atencao_h": 1, "critico_h": 10**9}, {"atencao_h": 0, "critico_h": 2}, {"atencao_h": "NaN", "critico_h": 2}):
+        assert api.put("/api/pipeline/limiares/aguarda_cliente", json=corpo, headers=h(adm.id)).status_code == 422
+    assert api.put("/api/pipeline/limiares/inventado", json={"atencao_h": 1, "critico_h": 2}, headers=h(adm.id)).status_code == 422
+
+
+def test_catalog_codes_are_case_insensitive_on_every_route(api: TestClient, conn: psycopg.Connection) -> None:
+    adm = novo_utilizador(conn, Papel.ADMINISTRACAO)
+    assert api.post("/api/manutencao/catalogos/cor", json={"codigo": "q9", "nome": "Nove"}, headers=h(adm.id)).status_code == 201
+    assert api.patch("/api/manutencao/catalogos/cor/q9", json={"nome": "Nove B"}, headers=h(adm.id)).status_code == 200
+    assert api.post("/api/manutencao/catalogos/cor/q9/ativo", json={"ativo": False}, headers=h(adm.id)).status_code == 200
+    antes = conn.execute("SELECT dados FROM auditoria WHERE objeto_id = 'Q9' AND acao = 'atualizar'").fetchone()
+    assert antes is not None and antes[0]["antes"]["nome"] == "Nove"      # a auditoria guarda o valor anterior
+
+
+def test_edit_of_a_sent_version_is_a_clean_conflict(api: TestClient, conn: psycopg.Connection) -> None:
+    uid, pid, vid, sku = _rascunho(api, conn)
+    codigo = conn.execute("SELECT codigo FROM sku WHERE id = %s", (sku,)).fetchone()[0]  # type: ignore[index]
+    rev = api.get(f"/api/propostas/{pid}", headers=h(uid)).json()["revisao"]
+    conn.execute("UPDATE proposta_versao SET estado = 'pendente', enviada_por = %s, enviada_em = now() WHERE id = %s",
+                 (uid, vid))
+    r = api.post(f"/api/versoes/{vid}/grelha", headers=h(uid), json={
+        "sku_codigo": codigo, "cor": "AZBR", "preco_unit": "1", "quantidades": {"S": 1}, "revisao": rev})
+    assert r.status_code == 409 and "rascunho" in r.json()["erro"]

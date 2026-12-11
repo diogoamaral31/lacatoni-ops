@@ -1,8 +1,8 @@
 // Dados do painel de acompanhamento. Atualizar à mão no fim de cada lote (ou gerar a partir do CI).
 // estado: feito | parcial | pendente | bloqueado
 window.ESTADO = {
-  atualizado: "2026-12-09",
-  testes: 476, cobertura: 93, migracoes: 12,
+  atualizado: "2026-12-11",
+  testes: 616, cobertura: 93, migracoes: 13,
   tickets: [
     // S1
     ["S1 · Fundações", "PE-001", "Medir baselines dos KPIs no pico", "bloqueado", "Precisa da leitura do Sage e do pico (dez–jan)."],
@@ -26,7 +26,7 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-105", "Diff entre versões", "feito", "Motor, propriedade e visualização no editor."],
     ["F1 · Propostas", "PE-106", "Tabela de preços", "feito", "Importação tudo-ou-nada, vigências, teto de edição."],
     ["F1 · Propostas", "PE-107", "Editor de proposta", "parcial", "Grelha cor × tamanho, edição de linhas, diff e edição simultânea feitos; falta medir 10 linhas em ≤ 5 min com 2 comerciais."],
-    ["F1 · Propostas", "PE-108", "Pipeline comercial", "pendente", "Próximo da lista."],
+    ["F1 · Propostas", "PE-108", "Pipeline comercial", "feito", "Pipeline com estado, espera, horas úteis, limiares e filtros; nº de pedidos à base constante com 2 000 propostas. Estados erro Sage e em produção só aparecem com a Bridge (PE-201)."],
     ["F1 · Propostas", "PE-109", "Pesquisa e pedido de artigo novo", "feito", "Pesquisa registada, pedido com motivo."],
     ["F1 · Propostas", "PE-110", "Tarefas de Design e maquetes", "feito", "Maquetes imutáveis, C10, tempo em design."],
     ["F1 · Propostas", "PE-111", "Object storage", "feito", "Hash, tipo, limites, URLs temporários."],
@@ -41,11 +41,11 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-120", "Exportação Excel para o Sage", "bloqueado", "Depende do PE-005."],
     ["F1 · Propostas", "PE-121", "Piloto F1", "pendente", "Depois da interface."],
     ["F1 · Propostas", "PE-122", "Sincronização de artigos e clientes", "feito", "Leitura read-only; atraso ≤ 15 min."],
-    ["F1 · Propostas", "PE-123", "Manutenção de catálogos", "pendente", ""],
+    ["F1 · Propostas", "PE-123", "Manutenção de catálogos", "parcial", "Moldes, malhas, cores, tamanhos e prefixos: criar, editar, desativar, auditado. Falta a manutenção de catálogos de produção (depende da Q12)."],
     ["F1 · Propostas", "PE-124", "Adoção e formação", "pendente", "Depende da interface."],
-    ["F1 · Propostas", "PE-125", "Ambientes e entrega contínua", "pendente", "Operação."],
-    ["F1 · Propostas", "PE-126", "Observabilidade e alertas", "pendente", "Operação."],
-    ["F1 · Propostas", "PE-127", "Segredos e cofre", "pendente", "Operação."],
+    ["F1 · Propostas", "PE-125", "Ambientes e entrega contínua", "parcial", "Imagem, CD, guardas de migração e de pico, rollback no script; faltam servidores e ensaio."],
+    ["F1 · Propostas", "PE-126", "Observabilidade e alertas", "parcial", "Logs sem PII, /healthz, /readyz, /metrics e alertas; faltam uptime externo, regras e plantão."],
+    ["F1 · Propostas", "PE-127", "Segredos e cofre", "parcial", "Segredos por ficheiro, rotação sem downtime, produção recusa dev; falta o cofre real."],
     // F2..F5 agrupados
     ["F2 · Sage 100c", "PE-201…216", "Outbox, Bridge, handlers, confirmação, backup, cutover", "bloqueado", "Toda a fase depende da empresa de testes do Sage."],
     ["F3 · LLM em shadow", "PE-301…315", "Ingestão, triagem, extratores, avaliação, segurança", "bloqueado", "Depende do Graph, do golden set e do RGPD (D16)."],

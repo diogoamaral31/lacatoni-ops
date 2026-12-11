@@ -61,9 +61,9 @@ async function entrar() {
 async function arrancar() {
   $("#login").hidden = true; $("#shell").hidden = false;
   CAT = await api("/catalogos");
-  const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
+  const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
     ["#/design", "Design", () => pode("gerir_tarefa_design") || pode("editar_proposta")], ["#/skus", "SKUs a validar", () => pode("validar_sku")],
-    ["#/precos", "Preços", () => pode("gerir_precos")], ["#/kpis", "KPIs", () => true], ["#/notificacoes", "Notificações", () => true]];
+    ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/kpis", "KPIs", () => true], ["#/notificacoes", "Notificações", () => true]];
   $("#nav").innerHTML = nav.filter(n => n[2]()).map(n => `<a href="${n[0]}" data-h="${n[0]}">${n[1]}</a>`).join("");
   $("#me").innerHTML = `<b>${esc(ME.nome)}</b><small>${esc(ME.papeis.join(", "))}</small><a href="#" id="sair" class="small">Terminar sessão</a>`;
   $("#sair").onclick = e => { e.preventDefault(); localStorage.removeItem("uid"); location.hash = ""; location.reload(); };
@@ -74,7 +74,8 @@ window.addEventListener("hashchange", () => { if (ME && ME.nome) rota(); });
 // ------------------------------------------------------------ router
 const rotas = [[/^#\/propostas\/(\d+)$/, p => proposta(+p[1])], [/^#\/propostas$/, () => listaPropostas()], [/^#\/artigos$/, () => artigos()],
   [/^#\/design$/, () => design()], [/^#\/skus$/, () => skus()], [/^#\/precos$/, () => precos()], [/^#\/kpis$/, () => kpis()],
-  [/^#\/notificacoes$/, () => notificacoes()]];
+  [/^#\/notificacoes$/, () => notificacoes()], [/^#\/pipeline$/, () => pipeline()], [/^#\/catalogos$/, () => catalogosAdmin()],
+  [/^#\/alertas$/, () => alertasPagina()]];
 async function rota() {
   clearInterval(POLL);
   const h = location.hash || "#/propostas";
@@ -363,6 +364,72 @@ async function precos() {
     $("#out").innerHTML = r.erros.length ? `<div class="banner" style="background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)">${r.erros.map(e => `linha ${e.linha}: ${esc(e.motivo)}`).join("<br>")}</div>`
       : `<div class="banner">${r.total} linhas válidas.</div><table><tr><th>Tipo</th><th>Chave</th><th class="num">Escalão</th><th class="num">Valor</th><th>Vigência</th></tr>${r.linhas.slice(0, 20).map(l => `<tr><td>${esc(l.tipo)}</td><td class="mono">${esc(l.chave)}</td><td class="num">${l.escalao}</td><td class="num">${eur(l.valor)}</td><td>${l.inicio} → ${l.fim || "…"}</td></tr>`).join("")}</table>`; });
   $("#imp").onclick = () => agir(async () => { await api("/precos/importar", {method: "POST", body: {texto: $("#csv").value, nome: $("#n").value}}); precos(); }, "Tabela importada");
+}
+
+// ------------------------------------------------------------ pipeline (PE-108)
+const PIPE = {estado: "", comercial: "", cliente: "", pagina: 1};
+const PIPE_ESTADOS = ["em_preparacao", "aguarda_design", "aguarda_cliente", "a_codificar", "aguarda_validacao_sku", "a_registar_sage", "erro_sage"];
+const NIVEL = {ok: ["", ""], atencao: ["Atenção", "warn"], critico: ["Parada", "bad"]};
+async function pipeline() {
+  const q = new URLSearchParams({pagina: PIPE.pagina, tam: 25}); if (PIPE.estado) q.set("estado", PIPE.estado); if (/^\d+$/.test(PIPE.comercial)) q.set("comercial_id", PIPE.comercial); if (/^\d+$/.test(PIPE.cliente)) q.set("cliente_id", PIPE.cliente);
+  const [p, lim, clientes] = await Promise.all([api("/pipeline?" + q), api("/pipeline/limiares"), api("/clientes")]);
+  const ativos = PIPE_ESTADOS, paginas = Math.max(1, Math.ceil(p.total / p.tam));
+  $("#main").innerHTML = `<div class="top"><div><h1>Pipeline</h1><p class="sub">${p.total} proposta(s) ativa(s), as mais paradas primeiro. As horas contam só dias úteis (09h–18h, Lisboa).</p></div>
+    ${pode("gerir_pipeline") ? '<button class="btn" id="lim">Limiares</button>' : ""}</div>
+    <div class="row" style="margin-bottom:12px"><select id="fe" style="max-width:220px"><option value="">Todos os estados</option>${ativos.map(e => `<option value="${e}" ${PIPE.estado === e ? "selected" : ""}>${ESTADOS[e][0]}</option>`).join("")}</select>
+    <select id="fcl" style="max-width:220px"><option value="">Todos os clientes</option>${clientes.map(c => `<option value="${c.id}" ${String(PIPE.cliente) === String(c.id) ? "selected" : ""}>${esc(c.nome)}</option>`).join("")}</select>
+    ${pode("ver_auditoria") || papel("design") || papel("planeamento") || papel("validador_sku") ? `<input id="fc" inputmode="numeric" placeholder="ID do comercial (só números)" style="max-width:200px" value="${esc(PIPE.comercial)}">` : ""}</div>
+    <div class="card">${p.itens.length ? `<table><tr><th>Proposta</th><th>Cliente</th><th>Estado</th><th>À espera de</th><th class="num">Horas úteis</th><th></th></tr>
+    ${p.itens.map(i => `<tr class="lk" data-id="${i.id}"><td class="mono">${esc(i.numero)}</td><td>${esc(i.cliente)}</td><td>${pill(i.estado)}</td><td>${esc(i.espera_de)}</td>
+      <td class="num">${i.horas_uteis.toLocaleString("pt-PT")}</td><td>${NIVEL[i.nivel][0] ? `<span class="pill ${NIVEL[i.nivel][1]}">${NIVEL[i.nivel][0]}</span>` : ""}</td></tr>`).join("")}</table>
+    <div class="row" style="margin-top:10px;justify-content:space-between"><span class="small mut">Página ${p.pagina} de ${paginas}</span><span class="row"><button class="btn s" id="ant" ${p.pagina <= 1 ? "disabled" : ""}>←</button><button class="btn s" id="seg" ${p.pagina >= paginas ? "disabled" : ""}>→</button></span></div>`
+      : '<div class="empty">Nenhuma proposta ativa com estes filtros.</div>'}</div>`;
+  $$("tr.lk").forEach(t => { t.style.cursor = "pointer"; t.onclick = () => { location.hash = "#/propostas/" + t.dataset.id; }; });
+  $("#fe").onchange = e => { PIPE.estado = e.target.value; PIPE.pagina = 1; pipeline(); };
+  $("#fcl").onchange = e => { PIPE.cliente = e.target.value; PIPE.pagina = 1; pipeline(); };
+  if ($("#fc")) $("#fc").onchange = e => { const v = e.target.value.trim(); PIPE.comercial = /^\d*$/.test(v) ? v : ""; PIPE.pagina = 1; pipeline(); };
+  if ($("#ant")) $("#ant").onclick = () => { PIPE.pagina--; pipeline(); };
+  if ($("#seg")) $("#seg").onclick = () => { PIPE.pagina++; pipeline(); };
+  if ($("#lim")) $("#lim").onclick = () => modal(`<h2>Limiares de espera (horas úteis)</h2><p class="sub">A proposta fica "Atenção" e depois "Parada" ao passar estes limites no estado.</p>
+    <table>${lim.map(l => `<tr><td>${esc((ESTADOS[l.estado] || [l.estado])[0])}</td><td><input class="la" data-e="${l.estado}" type="number" step="0.5" value="${l.atencao_h}" style="width:80px"></td><td><input class="lc" data-e="${l.estado}" type="number" step="0.5" value="${l.critico_h}" style="width:80px"></td></tr>`).join("")}</table>
+    <div class="row" style="margin-top:12px"><button class="btn p" id="ok">Guardar</button><button class="btn" onclick="fechar()">Fechar</button></div>`, m => {
+    $("#ok", m).onclick = () => agir(async () => {
+      for (const a of $$(".la", m)) { const c = $(`.lc[data-e="${a.dataset.e}"]`, m);
+        if (+a.value !== lim.find(l => l.estado === a.dataset.e).atencao_h || +c.value !== lim.find(l => l.estado === a.dataset.e).critico_h)
+          await api(`/pipeline/limiares/${a.dataset.e}`, {method: "PUT", body: {atencao_h: +a.value, critico_h: +c.value}}); }
+      fechar(); pipeline(); }, "Limiares guardados"); });
+}
+
+// ------------------------------------------------------------ catálogos (PE-123)
+const CATS = [["molde", "Moldes"], ["malha", "Malhas"], ["cor", "Cores"], ["tamanho", "Tamanhos"], ["prefixo", "Prefixos XX"]];
+let CATSEL = "cor";
+async function catalogosAdmin() {
+  const vs = await api("/manutencao/catalogos/" + CATSEL);
+  const proc = ["corte", "sublimado", "merchandise", "emblema", "transfer", "outro"];
+  $("#main").innerHTML = `<div class="top"><div><h1>Catálogos</h1><p class="sub">O código não se muda nem se apaga (os SKUs já gerados dependem dele): só se edita o nome e se desativa. Um valor novo só afeta SKUs futuros.</p></div><button class="btn p" id="novo">+ Novo valor</button></div>
+    <div class="tabs">${CATS.map(([k, n]) => `<span class="tab ${k === CATSEL ? "on" : ""}" data-c="${k}">${n}</span>`).join("")}</div>
+    <div class="card"><table><tr><th>Código</th><th>Nome</th>${CATSEL === "tamanho" ? '<th class="num">Ordem</th>' : ""}${CATSEL === "malha" ? "<th>Processo</th>" : ""}<th></th></tr>
+    ${vs.map(v => `<tr style="${v.ativo ? "" : "opacity:.5"}"><td class="mono">${esc(v.codigo)}</td><td>${esc(v.nome)}</td>${CATSEL === "tamanho" ? `<td class="num">${v.ordem}</td>` : ""}${CATSEL === "malha" ? `<td>${esc(v.processo_padrao)}</td>` : ""}
+      <td class="num nowrap"><button class="btn s" data-ed="${esc(v.codigo)}">Editar</button> <button class="btn s ${v.ativo ? "d" : ""}" data-at="${esc(v.codigo)}" data-v="${v.ativo ? 0 : 1}">${v.ativo ? "Desativar" : "Reativar"}</button></td></tr>`).join("")}</table></div>`;
+  $$(".tab").forEach(t => { t.onclick = () => { CATSEL = t.dataset.c; catalogosAdmin(); }; });
+  $$("[data-at]").forEach(b => { b.onclick = () => agir(async () => { await api(`/manutencao/catalogos/${CATSEL}/${b.dataset.at}/ativo`, {method: "POST", body: {ativo: b.dataset.v === "1"}}); catalogosAdmin(); }, "Atualizado"); });
+  const form = (v) => `<div class="row"><div class="f"><label>Código</label><input id="cd" class="mono" ${v ? "disabled" : ""} value="${v ? esc(v.codigo) : ""}" maxlength="${CATSEL === "molde" ? 3 : 2}"></div>
+      <div class="f"><label>Nome</label><input id="nm" value="${v ? esc(v.nome) : ""}"></div></div>
+    ${CATSEL === "tamanho" ? `<div class="f"><label>Ordem</label><input id="or" type="number" value="${v ? v.ordem : ""}"></div>` : ""}
+    ${CATSEL === "malha" ? `<div class="f"><label>Processo padrão</label><select id="pp">${proc.map(p => `<option ${v && v.processo_padrao === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>` : ""}`;
+  const corpo = m => ({nome: $("#nm", m).value, ...($("#or", m) ? {ordem: +$("#or", m).value} : {}), ...($("#pp", m) ? {processo_padrao: $("#pp", m).value} : {})});
+  $("#novo").onclick = () => modal(`<h2>Novo valor · ${CATS.find(c => c[0] === CATSEL)[1]}</h2>${form(null)}<div class="row"><button class="btn p" id="ok">Criar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    $("#ok", m).onclick = () => agir(async () => { await api("/manutencao/catalogos/" + CATSEL, {method: "POST", body: {codigo: $("#cd", m).value, ...corpo(m)}}); fechar(); catalogosAdmin(); }, "Valor criado"); });
+  $$("[data-ed]").forEach(b => { b.onclick = () => { const v = vs.find(x => x.codigo === b.dataset.ed);
+    modal(`<h2>Editar ${esc(v.codigo)}</h2>${form(v)}<div class="row"><button class="btn p" id="ok">Guardar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+      $("#ok", m).onclick = () => agir(async () => { await api(`/manutencao/catalogos/${CATSEL}/${v.codigo}`, {method: "PATCH", body: corpo(m)}); fechar(); catalogosAdmin(); }, "Guardado"); }); }; });
+}
+
+// ------------------------------------------------------------ alertas (PE-126)
+async function alertasPagina() {
+  const as = await api("/alertas");
+  $("#main").innerHTML = `<h1>Alertas</h1><p class="sub">Fila parada, credenciais a expirar, erros da aplicação e notificações falhadas. O mesmo estado está em /metrics (lacatoni_alertas_ativos).</p>
+    <div class="card">${as.length ? as.map(a => `<div style="margin-bottom:8px"><span class="pill ${a.gravidade === "critico" ? "bad" : "warn"}">${a.gravidade === "critico" ? "Crítico" : "Aviso"}</span> ${esc(a.mensagem)}</div>`).join("") : '<div class="empty">Tudo normal.</div>'}</div>`;
 }
 
 // ------------------------------------------------------------ KPIs, notificações

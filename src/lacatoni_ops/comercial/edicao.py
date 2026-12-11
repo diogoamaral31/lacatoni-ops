@@ -8,8 +8,8 @@ transação, com a proposta bloqueada (C16).
 from __future__ import annotations
 
 import hashlib
+import uuid
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from decimal import Decimal
 
 import psycopg
@@ -36,10 +36,10 @@ def revisao_da_versao(conn: psycopg.Connection, versao_id: int) -> str:
     return h.hexdigest()[:16]
 
 
-def _abrir(conn: psycopg.Connection, versao_id: int, autor: Utilizador, revisao: str) -> int:
-    """Dentro da transação: dono, proposta bloqueada, revisão atual. Devolve o id da proposta."""
+def abrir_edicao(conn: psycopg.Connection, versao_id: int, autor: Utilizador, revisao: str) -> int:
+    """Dentro da transação: dono, proposta bloqueada, rascunho, revisão atual. Devolve o id da proposta."""
     exigir(autor, Acao.EDITAR_PROPOSTA)
-    row = conn.execute("SELECT proposta_id FROM proposta_versao WHERE id = %s", (versao_id,)).fetchone()
+    row = conn.execute("SELECT proposta_id, estado FROM proposta_versao WHERE id = %s", (versao_id,)).fetchone()
     if row is None:
         raise LookupError(f"versão {versao_id} não existe")
     pid = int(row[0])
@@ -47,6 +47,8 @@ def _abrir(conn: psycopg.Connection, versao_id: int, autor: Utilizador, revisao:
     exigir_dono(autor, dono)
     if cancelada:
         raise Conflito("proposta cancelada")
+    if row[1] != "rascunho":
+        raise Conflito("só os rascunhos se editam: esta versão já foi enviada")
     if revisao_da_versao(conn, versao_id) != revisao:
         raise ConflitoEdicao("a proposta foi alterada entretanto: recarrega antes de gravar")
     return pid
@@ -74,7 +76,7 @@ def editar_linha(conn: psycopg.Connection, *, linha_id: int, autor: Utilizador, 
         raise ValueError("quantidade tem de ser ≥ 1")
     versao_id = _versao_da_linha(conn, linha_id)
     with conn.transaction():
-        _abrir(conn, versao_id, autor, revisao)
+        abrir_edicao(conn, versao_id, autor, revisao)
         conn.execute("UPDATE proposta_linha SET qtd = coalesce(%s, qtd), cor = coalesce(%s, cor),"
                      " tamanho = coalesce(%s, tamanho) WHERE id = %s",
                      (qtd, cor.upper() if cor else None, tamanho.upper() if tamanho else None, linha_id))
@@ -86,7 +88,7 @@ def editar_linha(conn: psycopg.Connection, *, linha_id: int, autor: Utilizador, 
 def remover_linha(conn: psycopg.Connection, *, linha_id: int, autor: Utilizador, revisao: str) -> str:
     versao_id = _versao_da_linha(conn, linha_id)
     with conn.transaction():
-        _abrir(conn, versao_id, autor, revisao)
+        abrir_edicao(conn, versao_id, autor, revisao)
         conn.execute("DELETE FROM proposta_linha WHERE id = %s", (linha_id,))
         return revisao_da_versao(conn, versao_id)
 
@@ -99,14 +101,16 @@ def adicionar_grelha(conn: psycopg.Connection, *, versao_id: int, autor: Utiliza
     tudo ou nada. Devolve (ids das linhas, nova revisão)."""
     if any(q < 0 for q in quantidades.values()):
         raise ValueError("quantidades negativas")
-    pedidas = [(t, q) for t, q in quantidades.items() if q > 0]
+    pedidas = [(t.strip().upper(), q) for t, q in quantidades.items() if q > 0]
+    if len({t for t, _ in pedidas}) != len(pedidas):
+        raise ValueError("tamanho repetido (maiúsculas/minúsculas contam como o mesmo)")
     if not pedidas:
         raise ValueError("indica pelo menos uma quantidade")
-    base = int(datetime.now(UTC).timestamp() * 1000)
+    base = uuid.uuid4().hex[:10]
     with conn.transaction():
-        _abrir(conn, versao_id, autor, revisao)
+        abrir_edicao(conn, versao_id, autor, revisao)
         ids = [adicionar_linha(conn, versao_id=versao_id, linha_key=f"L{base}-{i}", cor=cor.upper(),
-                               tamanho=t.upper(), qtd=q, preco_unit=preco_unit, sku_id=sku_id,
+                               tamanho=t, qtd=q, preco_unit=preco_unit, sku_id=sku_id,
                                pedido_artigo_id=pedido_artigo_id, personalizacoes=personalizacoes)
                for i, (t, q) in enumerate(pedidas)]
         return ids, revisao_da_versao(conn, versao_id)

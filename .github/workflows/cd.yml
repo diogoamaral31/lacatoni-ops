@@ -1,0 +1,69 @@
+name: cd
+# Entrega: CI -> imagem -> staging (automático) -> produção (aprovação manual, ambiente protegido).
+# Os ambientes `staging` e `production` e os seus segredos configuram-se no GitHub (Settings > Environments).
+# Entradas e saídas passam sempre por `env:` (nunca interpoladas dentro de `run:`): são input de quem
+# dispara o fluxo e entrariam diretamente na shell.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      janela:
+        description: "Referência da janela acordada (obrigatória em dez-jan; letras, dígitos e ._#/-)"
+        required: false
+
+permissions: {contents: read}
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  imagem:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions: {contents: read, packages: write}
+    outputs:
+      imagem: ${{ steps.meta.outputs.imagem }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: echo "imagem=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME//[^A-Za-z0-9._-]/-}-${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
+      - env: {IMAGEM: "${{ steps.meta.outputs.imagem }}"}
+        run: docker build -t "$IMAGEM" . && docker push "$IMAGEM"
+  guarda:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install -e .
+      - run: python -m lacatoni_ops.platform.migracoes_seguras
+      - name: Pico (dez-jan) só com janela acordada
+        env: {JANELA: "${{ inputs.janela }}"}
+        run: |
+          if [ -n "$JANELA" ]; then python -m lacatoni_ops.platform.janela --janela "$JANELA"
+          else python -m lacatoni_ops.platform.janela; fi
+  staging:
+    needs: [imagem, guarda]
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      # O deploy corre no servidor de staging (SSH). Hosts e chaves definem-se no ambiente do GitHub: PE-125 pendente de infra.
+      - env: {IMAGEM: "${{ needs.imagem.outputs.imagem }}"}
+        run: echo "deploy/deploy.sh $IMAGEM no servidor de staging (SSH por configurar)"
+  producao:
+    needs: [imagem, staging]
+    runs-on: ubuntu-latest
+    environment: production        # exige aprovação manual de quem estiver nos revisores do ambiente
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          IMAGEM: ${{ needs.imagem.outputs.imagem }}
+          JANELA: ${{ inputs.janela }}
+        run: |
+          # a janela só vai para o deploy se existir (um argumento vazio fazia o script falhar)
+          if [ -n "$JANELA" ]; then echo "deploy/deploy.sh $IMAGEM --janela '$JANELA' no servidor de produção (SSH por configurar)"
+          else echo "deploy/deploy.sh $IMAGEM no servidor de produção (SSH por configurar)"; fi

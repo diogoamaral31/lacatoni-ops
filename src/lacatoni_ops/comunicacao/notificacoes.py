@@ -61,3 +61,9 @@ def enviar_pendentes(conn: psycopg.Connection, canal: CanalInterno, *, limite: i
                          " tentativas = tentativas + 1, erro = NULL WHERE id = %s", (nid,))
             enviadas += 1
     return enviadas, falhadas
+
+
+def notificacoes_falhadas(conn: psycopg.Connection) -> int:
+    """Notificações que esgotaram as tentativas (para o alerta de operação, PE-126)."""
+    row = conn.execute("SELECT count(*) FROM notificacao WHERE estado = 'falhada'").fetchone()
+    return int(row[0]) if row else 0

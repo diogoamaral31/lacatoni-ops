@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hmac
+import logging
 import os
+import time
+import uuid
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -18,13 +22,15 @@ import psycopg
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from lacatoni_ops import catalogo as cat
 from lacatoni_ops import comercial as com
 from lacatoni_ops import comunicacao as cm
 from lacatoni_ops import design as des
 from lacatoni_ops import kpi
+from lacatoni_ops import pipeline as pipe
+from lacatoni_ops.platform import alertas as alr
 from lacatoni_ops.platform.authz import (
     Acao,
     Papel,
@@ -33,7 +39,16 @@ from lacatoni_ops.platform.authz import (
     pode,
     pode_ver_proposta,
 )
+from lacatoni_ops.platform.db import database_url
 from lacatoni_ops.platform.flags import is_enabled
+from lacatoni_ops.platform.migrate import MIGRATIONS_DIR
+from lacatoni_ops.platform.observabilidade import METRICAS, configurar_logging
+from lacatoni_ops.platform.segredos import (
+    em_producao,
+    ler_segredo,
+    problemas_de_configuracao,
+    segredos_para_verificar,
+)
 from lacatoni_ops.platform.storage import (
     ArmazemLocal,
     ConteudoRecusado,
@@ -41,14 +56,16 @@ from lacatoni_ops.platform.storage import (
     cabecalhos_descarga,
 )
 
+QTD = Annotated[int, Field(ge=1, le=1_000_000)]
+PRECO = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=4, allow_inf_nan=False)]
+PERSONALIZACOES = Annotated[list[dict[str, Annotated[str, Field(max_length=200)]]], Field(max_length=20)]
+HORAS = Annotated[float, Field(gt=0, le=10_000, allow_inf_nan=False)]
+
 FRONTEND = Path(__file__).resolve().parents[3] / "frontend" / "app"
 
 
 def _url() -> str:
-    url = os.environ.get("LACATONI_DATABASE_URL")
-    if not url:
-        raise RuntimeError("LACATONI_DATABASE_URL não definida")
-    return url
+    return database_url()
 
 
 def get_conn() -> Iterator[psycopg.Connection]:
@@ -77,9 +94,9 @@ router = APIRouter(prefix="/api")
 
 
 def _armazem() -> ArmazemLocal:
-    segredo = os.environ.get("LACATONI_STORAGE_SECRET", "dev-" + "x" * 40).encode()
-    return ArmazemLocal(Path(os.environ.get("LACATONI_STORAGE_DIR", "var/storage")),
-                        antivirus=SemAntivirus(), segredo=segredo)
+    atual, anteriores = segredos_para_verificar("LACATONI_STORAGE_SECRET", padrao_dev="dev-" + "x" * 40)
+    return ArmazemLocal(Path(os.environ.get("LACATONI_STORAGE_DIR", "var/storage")), antivirus=SemAntivirus(),
+                        segredo=atual.encode(), segredos_anteriores=tuple(x.encode() for x in anteriores))
 
 
 # ------------------------------------------------------------------ sessão
@@ -239,14 +256,21 @@ def nova_versao(pid: int, conn: Conn, u: User) -> dict[str, int]:
     return {"id": com.criar_versao(conn, proposta_id=pid, autor=u)}
 
 
+def _pers(itens: list[dict[str, str]]) -> tuple[com.Personalizacao, ...]:
+    try:
+        return tuple(com.Personalizacao(p["codigo"].strip().upper(), p["valor"]) for p in itens)
+    except KeyError as e:
+        raise ValueError(f"personalização sem o campo {e.args[0]}") from e
+
+
 class NovaLinha(BaseModel):
     sku_codigo: str | None = None
     pedido_artigo_id: int | None = None
-    cor: str
-    tamanho: str
-    qtd: int
-    preco_unit: Decimal | None = None
-    personalizacoes: list[dict[str, str]] = []
+    cor: str = Field(max_length=8)
+    tamanho: str = Field(max_length=8)
+    qtd: QTD
+    preco_unit: PRECO | None = None
+    personalizacoes: PERSONALIZACOES = []
     revisao: str | None = None   # se vier, só grava se ninguém alterou a versão entretanto
 
 
@@ -256,28 +280,30 @@ def nova_linha(vid: int, body: NovaLinha, conn: Conn, u: User) -> dict[str, Any]
     _proposta_ou_404(conn, u, pid)
     if (body.sku_codigo is None) == (body.pedido_artigo_id is None):
         raise ValueError("indique um SKU existente ou um artigo novo")
-    if body.revisao is not None and body.revisao != com.revisao_da_versao(conn, vid):
-        raise com.ConflitoEdicao("a proposta foi alterada entretanto: recarrega antes de gravar")
-    sku_id = cat.garantir_sku(conn, body.sku_codigo) if body.sku_codigo else None
-    chave = f"L{int(datetime.now(UTC).timestamp() * 1000)}"
-    lid = com.adicionar_linha(
-        conn, versao_id=vid, linha_key=chave, cor=body.cor.upper(), tamanho=body.tamanho.upper(), qtd=body.qtd,
-        preco_unit=body.preco_unit or Decimal(0), sku_id=sku_id, pedido_artigo_id=body.pedido_artigo_id,
-        personalizacoes=tuple(com.Personalizacao(p["codigo"], p["valor"]) for p in body.personalizacoes))
-    sugerido = None
-    if body.preco_unit is None:
-        s = com.aplicar_preco_de_tabela(conn, linha_id=lid, autor=u, em=date.today())
-        sugerido = str(s.valor) if s else None
+    with conn.transaction():        # revisão, SKU, linha e preço: tudo ou nada, com a proposta bloqueada
+        if body.revisao is not None:
+            com.abrir_edicao(conn, vid, u, body.revisao)
+        sku_id = cat.garantir_sku(conn, body.sku_codigo) if body.sku_codigo else None
+        chave = f"L{uuid.uuid4().hex[:10]}"
+        lid = com.adicionar_linha(
+            conn, versao_id=vid, linha_key=chave, cor=body.cor.upper(), tamanho=body.tamanho.upper(), qtd=body.qtd,
+            preco_unit=body.preco_unit or Decimal(0), sku_id=sku_id, pedido_artigo_id=body.pedido_artigo_id,
+            personalizacoes=_pers(body.personalizacoes))
+        sugerido = None
+        if body.preco_unit is None:
+            s = com.aplicar_preco_de_tabela(conn, linha_id=lid, autor=u, em=date.today())
+            sugerido = str(s.valor) if s else None
     return {"id": lid, "preco_sugerido": sugerido, "revisao": com.revisao_da_versao(conn, vid)}
 
 
 class Grelha(BaseModel):
     sku_codigo: str | None = None
     pedido_artigo_id: int | None = None
-    cor: str
-    preco_unit: Decimal | None = None
-    quantidades: dict[str, int]
-    personalizacoes: list[dict[str, str]] = []
+    cor: str = Field(max_length=8)
+    preco_unit: PRECO | None = None
+    quantidades: Annotated[dict[Annotated[str, Field(max_length=8)], Annotated[int, Field(ge=0, le=1_000_000)]],
+                           Field(max_length=30)]
+    personalizacoes: PERSONALIZACOES = []
     revisao: str
 
 
@@ -288,25 +314,26 @@ def nova_grelha(vid: int, body: Grelha, conn: Conn, u: User) -> dict[str, Any]:
     _proposta_ou_404(conn, u, pid)
     if (body.sku_codigo is None) == (body.pedido_artigo_id is None):
         raise ValueError("indique um SKU existente ou um artigo novo")
-    sku_id = cat.garantir_sku(conn, body.sku_codigo) if body.sku_codigo else None
-    ids, rev = com.adicionar_grelha(
-        conn, versao_id=vid, autor=u, revisao=body.revisao, cor=body.cor, preco_unit=body.preco_unit or Decimal(0),
-        quantidades=body.quantidades, sku_id=sku_id, pedido_artigo_id=body.pedido_artigo_id,
-        personalizacoes=tuple(com.Personalizacao(p["codigo"], p["valor"]) for p in body.personalizacoes))
-    sugerido = None
-    if body.preco_unit is None:
-        for lid in ids:
-            s = com.aplicar_preco_de_tabela(conn, linha_id=lid, autor=u, em=date.today())
-            sugerido = str(s.valor) if s else sugerido
-        rev = com.revisao_da_versao(conn, vid)
+    with conn.transaction():        # SKU, linhas e preços: tudo ou nada
+        sku_id = cat.garantir_sku(conn, body.sku_codigo) if body.sku_codigo else None
+        ids, rev = com.adicionar_grelha(
+            conn, versao_id=vid, autor=u, revisao=body.revisao, cor=body.cor, preco_unit=body.preco_unit or Decimal(0),
+            quantidades=body.quantidades, sku_id=sku_id, pedido_artigo_id=body.pedido_artigo_id,
+            personalizacoes=_pers(body.personalizacoes))
+        sugerido = None
+        if body.preco_unit is None:
+            for lid in ids:
+                s = com.aplicar_preco_de_tabela(conn, linha_id=lid, autor=u, em=date.today())
+                sugerido = str(s.valor) if s else sugerido
+            rev = com.revisao_da_versao(conn, vid)
     return {"ids": ids, "revisao": rev, "preco_sugerido": sugerido}
 
 
 class EditarLinha(BaseModel):
-    qtd: int | None = None
-    cor: str | None = None
-    tamanho: str | None = None
-    personalizacoes: list[dict[str, str]] | None = None
+    qtd: QTD | None = None
+    cor: str | None = Field(default=None, max_length=8)
+    tamanho: str | None = Field(default=None, max_length=8)
+    personalizacoes: PERSONALIZACOES | None = None
     revisao: str
 
 
@@ -321,8 +348,7 @@ def _pid_da_linha(conn: psycopg.Connection, lid: int) -> int:
 @router.patch("/linhas/{lid}")
 def editar_linha(lid: int, body: EditarLinha, conn: Conn, u: User) -> dict[str, str]:
     _proposta_ou_404(conn, u, _pid_da_linha(conn, lid))
-    pers = None if body.personalizacoes is None else tuple(
-        com.Personalizacao(p["codigo"].upper(), p["valor"]) for p in body.personalizacoes)
+    pers = None if body.personalizacoes is None else _pers(body.personalizacoes)
     rev = com.editar_linha(conn, linha_id=lid, autor=u, revisao=body.revisao, qtd=body.qtd, cor=body.cor,
                            tamanho=body.tamanho, personalizacoes=pers)
     return {"revisao": rev}
@@ -357,7 +383,7 @@ def _versao_info(conn: psycopg.Connection, vid: int) -> tuple[int, int, str]:
 
 
 class Preco(BaseModel):
-    preco: Decimal | None = None   # None = aplicar o da tabela
+    preco: PRECO | None = None   # None = aplicar o da tabela
 
 
 @router.post("/linhas/{lid}/preco")
@@ -652,10 +678,180 @@ def notificacoes(conn: Conn, u: User) -> list[dict[str, Any]]:
                 (u.id, papeis))]
 
 
+
+# ------------------------------------------------------------------ pipeline (PE-108)
+def _pipeline_json(p: pipe.Pagina) -> dict[str, Any]:
+    return {"total": p.total, "pagina": p.pagina, "tam": p.tam,
+            "itens": [{"id": i.id, "numero": i.numero, "cliente": i.cliente, "comercial": i.comercial,
+                       "estado": i.estado, "espera_de": i.espera_de, "desde": i.desde.isoformat(),
+                       "horas_uteis": i.horas_uteis, "nivel": i.nivel.value} for i in p.itens]}
+
+
+@router.get("/pipeline")
+def pipeline_comercial(conn: Conn, u: User, comercial_id: int | None = None, cliente_id: int | None = None,
+                       estado: str | None = None, pagina: int = 1, tam: int = 50) -> dict[str, Any]:
+    return _pipeline_json(pipe.pipeline(conn, u, comercial_id=comercial_id, cliente_id=cliente_id,
+                                        estado=estado or None, pagina=pagina, tam=tam))
+
+
+@router.get("/pipeline/limiares")
+def pipeline_limiares(conn: Conn, u: User) -> list[dict[str, Any]]:
+    return [{"estado": x.estado, "atencao_h": x.atencao_h, "critico_h": x.critico_h}
+            for x in sorted(pipe.limiares(conn).values(), key=lambda x: x.estado)]
+
+
+class LimiarIn(BaseModel):
+    atencao_h: HORAS
+    critico_h: HORAS
+
+
+@router.put("/pipeline/limiares/{estado}")
+def definir_limiar(estado: str, body: LimiarIn, conn: Conn, u: User) -> dict[str, str]:
+    pipe.definir_limiar(conn, autor=u, estado=estado, atencao_h=body.atencao_h, critico_h=body.critico_h)
+    return {"estado": estado}
+
+
+# ------------------------------------------------------------------ manutenção de catálogos (PE-123)
+@router.get("/manutencao/catalogos/{catalogo}")
+def valores_do_catalogo(catalogo: str, conn: Conn, u: User) -> list[dict[str, Any]]:
+    if not pode(u, Acao.GERIR_CATALOGOS):
+        raise Recusado("sem permissão para gerir catálogos")
+    return cat.listar_valores(conn, catalogo)
+
+
+class ValorIn(BaseModel):
+    codigo: str = Field(min_length=1, max_length=8)
+    nome: str = Field(min_length=1, max_length=120)
+    ordem: int | None = Field(default=None, ge=0, le=100_000)
+    processo_padrao: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/manutencao/catalogos/{catalogo}", status_code=201)
+def criar_valor_catalogo(catalogo: str, body: ValorIn, conn: Conn, u: User) -> dict[str, int]:
+    return {"id": cat.criar_valor(conn, autor=u, catalogo=catalogo, codigo=body.codigo.strip().upper(), nome=body.nome,
+                                  ordem=body.ordem, processo_padrao=body.processo_padrao)}
+
+
+class ValorEdicao(BaseModel):
+    nome: str | None = Field(default=None, min_length=1, max_length=120)
+    ordem: int | None = Field(default=None, ge=0, le=100_000)
+    processo_padrao: str | None = Field(default=None, max_length=40)
+
+
+@router.patch("/manutencao/catalogos/{catalogo}/{codigo}")
+def atualizar_valor_catalogo(catalogo: str, codigo: str, body: ValorEdicao, conn: Conn, u: User) -> dict[str, str]:
+    codigo = codigo.strip().upper()
+    cat.atualizar_valor(conn, autor=u, catalogo=catalogo, codigo=codigo, nome=body.nome, ordem=body.ordem,
+                        processo_padrao=body.processo_padrao)
+    return {"codigo": codigo}
+
+
+class AtivoIn(BaseModel):
+    ativo: bool
+
+
+@router.post("/manutencao/catalogos/{catalogo}/{codigo}/ativo")
+def ativar_valor_catalogo(catalogo: str, codigo: str, body: AtivoIn, conn: Conn, u: User) -> dict[str, bool]:
+    cat.mudar_ativo(conn, autor=u, catalogo=catalogo, codigo=codigo.strip().upper(), ativo=body.ativo)
+    return {"ativo": body.ativo}
+
+
+# ------------------------------------------------------------------ operação (PE-125/126)
+LOG = logging.getLogger("lacatoni.web")
+_METODOS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
+
+
+def _alertas(conn: psycopg.Connection) -> list[alr.Alerta]:
+    falhadas = cm.notificacoes_falhadas(conn)
+    extra = [alr.Alerta("notificacoes_falhadas", alr.Gravidade.AVISO, f"{falhadas} notificação(ões) falhadas")] if falhadas else []
+    return (alr.alertas_da_fila(conn) + alr.alertas_de_credenciais(
+        alr.credenciais_do_ambiente(os.environ.get("LACATONI_CREDENCIAIS_EXPIRAM")))
+        + alr.alerta_de_erros(METRICAS.eventos_na_janela("http_erros_5xx", alr.ERROS_5XX_JANELA_S)) + extra)
+
+
+@router.get("/alertas")
+def alertas(conn: Conn, u: User) -> list[dict[str, str]]:
+    if not pode(u, Acao.VER_AUDITORIA):
+        raise Recusado("só a administração vê os alertas")
+    return [{"codigo": a.codigo, "gravidade": a.gravidade.value, "mensagem": a.mensagem} for a in _alertas(conn)]
+
+
 # ------------------------------------------------------------------ erros -> HTTP
 def criar_app() -> FastAPI:
-    app = FastAPI(title="Lacatoni · Pré-encomenda", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    if problemas := problemas_de_configuracao():
+        raise RuntimeError("configuração inválida para produção: " + "; ".join(problemas))
+    producao = em_producao()
+    app = FastAPI(title="Lacatoni · Pré-encomenda",
+                  docs_url=None if producao else "/api/docs", redoc_url=None,
+                  openapi_url=None if producao else "/api/openapi.json")
     app.include_router(router)
+    configurar_logging()
+
+    @app.middleware("http")
+    async def _observar(request: Request, call_next: Any) -> Response:
+        rid = request.headers.get("x-request-id", "")[:40] or uuid.uuid4().hex[:12]
+        t0 = time.perf_counter()
+        estado = 500
+        metodo = request.method if request.method in _METODOS else "OUTRO"
+        try:
+            try:
+                resp: Response = await call_next(request)
+            except Exception:                                          # noqa: BLE001
+                LOG.exception("erro não tratado", extra={"id_pedido": rid})
+                resp = JSONResponse({"erro": "erro interno", "id_pedido": rid}, status_code=500)
+            estado = resp.status_code
+            resp.headers["X-Request-ID"] = rid
+            return resp
+        finally:
+            rota = getattr(request.scope.get("route"), "path", "estatico")     # o modelo, nunca o URL com dados
+            ms = (time.perf_counter() - t0) * 1000
+            METRICAS.contar("http_pedidos_total", ajuda="pedidos HTTP", metodo=metodo, rota=rota, estado=str(estado))
+            METRICAS.contar("http_duracao_ms_total", ms, ajuda="soma da duração em ms", rota=rota)
+            if estado >= 500:
+                METRICAS.contar("http_erros_5xx_total", ajuda="respostas 5xx")
+                METRICAS.registar_evento("http_erros_5xx")
+            LOG.log(logging.ERROR if estado >= 500 else logging.INFO, "pedido",
+                    extra={"id_pedido": rid, "metodo": metodo, "rota": rota, "estado": estado, "ms": round(ms, 1)})
+
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz() -> dict[str, str]:
+        return {"estado": "ok"}                                       # vivo: não toca na base de dados
+
+    @app.get("/readyz", include_in_schema=False)
+    def readyz() -> JSONResponse:
+        try:
+            with psycopg.connect(_url(), autocommit=True, connect_timeout=3) as c:
+                aplicadas = {r[0] for r in c.execute("SELECT nome FROM schema_migration")}
+        except Exception:                                              # noqa: BLE001
+            LOG.warning("readyz: base de dados indisponível", exc_info=True)
+            return JSONResponse({"estado": "indisponivel"}, status_code=503)
+        ficheiros = sorted(p.name for p in MIGRATIONS_DIR.glob("*.sql"))
+        if not ficheiros:       # nunca dizer "pronto" sem saber o que devia estar aplicado
+            return JSONResponse({"estado": "sem_migracoes_no_pacote"}, status_code=503)
+        em_falta = [n for n in ficheiros if n not in aplicadas]
+        if em_falta:
+            LOG.warning("readyz: migrações em falta", extra={"em_falta": ",".join(em_falta)})
+            return JSONResponse({"estado": "migracoes_em_falta", "n": len(em_falta)}, status_code=503)
+        return JSONResponse({"estado": "pronto"})
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics(request: Request) -> Response:
+        token = ler_segredo("LACATONI_METRICS_TOKEN")
+        if not token:
+            raise HTTPException(404)
+        enviado = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(token.encode(), enviado.encode("latin-1", "replace")):
+            raise HTTPException(401, "token inválido")
+        extra: dict[str, float] = {}
+        try:
+            with psycopg.connect(_url(), autocommit=True, connect_timeout=3) as c:
+                extra["lacatoni_jobs_pendentes"] = float(c.execute("SELECT count(*) FROM job WHERE estado = 'pendente'").fetchone()[0])  # type: ignore[index]
+                extra["lacatoni_alertas_ativos"] = float(len(_alertas(c)))
+            extra["lacatoni_db_up"] = 1.0
+        except psycopg.OperationalError:
+            LOG.warning("metrics: base de dados indisponível", exc_info=True)
+            extra["lacatoni_db_up"] = 0.0
+        return Response(METRICAS.renderizar(extra), media_type="text/plain; version=0.0.4")
 
     def erro(codigo: int, exc: Exception) -> JSONResponse:
         return JSONResponse({"erro": str(exc) or exc.__class__.__name__, "tipo": exc.__class__.__name__},
@@ -700,6 +896,14 @@ def criar_app() -> FastAPI:
     @app.exception_handler(psycopg.errors.UniqueViolation)
     async def _uq(_: Request, exc: psycopg.errors.UniqueViolation) -> JSONResponse:
         return erro(409, Exception("já existe um registo igual"))
+
+    @app.exception_handler(psycopg.errors.DataError)
+    async def _dados(_: Request, exc: psycopg.errors.DataError) -> JSONResponse:
+        return erro(422, Exception("valor inválido"))
+
+    @app.exception_handler(psycopg.errors.IntegrityError)
+    async def _integridade(_: Request, exc: psycopg.errors.IntegrityError) -> JSONResponse:
+        return erro(409, Exception("o pedido viola uma regra de integridade dos dados"))
 
     @app.exception_handler(psycopg.errors.RaiseException)
     async def _db(_: Request, exc: psycopg.errors.RaiseException) -> JSONResponse:

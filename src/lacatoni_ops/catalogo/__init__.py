@@ -26,6 +26,7 @@ from .gerador import (
     aa_da_aprovacao,
     gerar,
 )
+from .manutencao import atualizar_valor, criar_valor, listar_valores, mudar_ativo
 from .pesquisa import (
     Candidato,
     MotivoEmFalta,
@@ -57,6 +58,7 @@ from .registo import (
 )
 
 __all__ = [
+    "atualizar_valor", "criar_valor", "listar_valores", "mudar_ativo",
     "FLAG_GUARDRAIL", "KN4", "AcaoValidacao", "Catalogos", "ConflitoCatalogo", "CriterioGuardrail", "DadosPedido", "dados_pedido",
     "EntradaSku", "ErroGeracao", "Existente", "NivelNovo", "Resultado", "aa_da_aprovacao",
     "carregar_catalogos", "carregar_existentes", "codigos_dos_niveis", "criterio_guardrail",

@@ -11,6 +11,7 @@ import hmac
 import os
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -68,10 +69,13 @@ class ArmazemObjetos(Protocol):
 
 class ArmazemLocal:
     def __init__(self, raiz: Path, *, antivirus: Antivirus, segredo: bytes,
-                 limite_bytes: int = 25 * 1024 * 1024) -> None:
-        if len(segredo) < 32:
+                 limite_bytes: int = 25 * 1024 * 1024, segredos_anteriores: Sequence[bytes] = ()) -> None:
+        # `segredos_anteriores` permite rodar o segredo sem downtime (PE-127): assina-se com o atual
+        # e aceitam-se, até expirarem, os URLs assinados com o anterior.
+        if any(len(x) < 32 for x in (segredo, *segredos_anteriores)):
             raise ValueError("segredo demasiado curto")
         self._raiz, self._av, self._segredo, self._limite = raiz, antivirus, segredo, limite_bytes
+        self._anteriores = tuple(segredos_anteriores)
 
     # ---- escrita
     def guardar(self, conteudo: bytes, *, tipo: str, nome: str) -> Objeto:
@@ -120,8 +124,8 @@ class ArmazemLocal:
         return dados
 
     # ---- URLs temporários (só depois de verificar permissões)
-    def _assinar(self, texto: str) -> str:
-        return hmac.new(self._segredo, texto.encode(), hashlib.sha256).hexdigest()[:32]
+    def _assinar(self, texto: str, segredo: bytes | None = None) -> str:
+        return hmac.new(segredo or self._segredo, texto.encode(), hashlib.sha256).hexdigest()[:32]
 
     def url_temporaria(self, chave: str, *, autorizado: bool, ttl: int = 300,
                        agora: float | None = None) -> str:
@@ -138,7 +142,8 @@ class ArmazemLocal:
         if len(partes) != 3 or not partes[1].isdigit():
             raise AcessoNegado("token inválido")
         corpo = f"{partes[0]}.{partes[1]}"
-        if not hmac.compare_digest(self._assinar(corpo), partes[2]):
+        if not any(hmac.compare_digest(self._assinar(corpo, seg), partes[2])
+                   for seg in (self._segredo, *self._anteriores)):
             raise AcessoNegado("assinatura inválida")
         if (agora if agora is not None else time.time()) > int(partes[1]):
             raise AcessoNegado("o token expirou")

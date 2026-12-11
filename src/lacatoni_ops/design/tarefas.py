@@ -13,10 +13,12 @@ from lacatoni_ops.comercial import (
     Conflito,
     EstadoProposta,
     FactosExternos,
+    carregar_factos_em_lote,
     emitir_evento,
     enviar_versao,
     estado_proposta_db,
 )
+from lacatoni_ops.comercial import estado_proposta as estado_de_factos
 from lacatoni_ops.platform.authz import Acao, Utilizador, exigir, exigir_dono
 from lacatoni_ops.platform.calendario import horas_uteis_entre
 
@@ -243,3 +245,17 @@ def tempo_em_design(conn: psycopg.Connection, tarefa_id: int, ate: datetime | No
 __all__ = ["Anexo", "MaqueteInfo", "MaquetePendente", "maquetes_vigentes", "atribuir_responsavel", "criar_tarefa",
            "entregar_maquete", "enviar_versao_com_maquetes", "estado_proposta", "maquete_vigente",
            "maquetes_da_versao", "pedir_alteracao_maquete", "sem_maquete", "tempo_em_design"]
+
+
+def estados_em_lote(conn: psycopg.Connection, proposta_ids: Sequence[int]) -> dict[int, EstadoProposta]:
+    """Estado derivado de muitas propostas (pipeline). Equivale a `estado_proposta` uma a uma."""
+    factos = carregar_factos_em_lote(conn, proposta_ids)
+    sem = {int(r[0]) for r in conn.execute(
+        """
+        SELECT DISTINCT v.proposta_id FROM proposta_versao v JOIN proposta_linha l ON l.versao_id = v.id
+        WHERE v.proposta_id = ANY(%s) AND v.estado = 'rascunho' AND l.pedido_artigo_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM design_tarefa t JOIN maquete m ON m.tarefa_id = t.id
+                          WHERE t.proposta_id = v.proposta_id AND t.pedido_artigo_id = l.pedido_artigo_id
+                            AND t.estado = 'entregue')
+        """, (list(proposta_ids),))}
+    return {pid: estado_de_factos(replace(f, sem_maquete=pid in sem)) for pid, f in factos.items()}

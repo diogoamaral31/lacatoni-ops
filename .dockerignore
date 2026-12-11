@@ -1,0 +1,13 @@
+.git
+.venv
+.env
+var
+.playwright-mcp
+C:
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.hypothesis
+.coverage
+tests

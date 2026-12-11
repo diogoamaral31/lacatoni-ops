@@ -97,11 +97,54 @@ def carregar_factos(
         " WHERE v.proposta_id = %s AND v.n = (SELECT max(n) FROM proposta_versao WHERE proposta_id = %s)",
         (proposta_id, proposta_id))]
     validados_db = bool(validacoes) and all(v in ("aprovado", "corrigido") for v in validacoes)
+    registada = bool(conn.execute("SELECT EXISTS (SELECT 1 FROM proposta_sage_doc WHERE proposta_id = %s"
+                                  " AND estado = 'ATIVO')", (proposta_id,)).fetchone()[0])  # type: ignore[index]
     return FactosProposta(
         cancelada=row[0], versao_rascunho=row[1], versao_pendente=row[2],
         mais_recente_aprovada=row[3], artigos_novos=row[4], skus_gerados=row[5],
         skus_validados=ext.skus_validados or validados_db,
         skus_rejeitados="rejeitado" in validacoes,
         guardrail_ativa=ext.guardrail_ativa and is_enabled(conn, "sku.aprovacao_humana"),
-        sem_maquete=ext.sem_maquete, erro_sage=ext.erro_sage, registada=ext.registada,
+        sem_maquete=ext.sem_maquete, erro_sage=ext.erro_sage, registada=ext.registada or registada,
         em_producao=ext.em_producao)
+
+
+def carregar_factos_em_lote(
+    conn: psycopg.Connection, proposta_ids: Sequence[int]
+) -> dict[int, FactosProposta]:
+    """Os mesmos factos de `carregar_factos`, para muitas propostas numa só consulta (pipeline).
+    `sem_maquete` fica a falso: é um fact do Design, que o junta (design.estados_em_lote).
+    `erro_sage` e `em_producao` ficam a falso até existir a Bridge (PE-201): `registada` vem de `proposta_sage_doc`."""
+    if not proposta_ids:
+        return {}
+    guardrail = is_enabled(conn, "sku.aprovacao_humana")
+    rows = conn.execute(
+        """
+        SELECT p.id, p.cancelada_em IS NOT NULL,
+               EXISTS (SELECT 1 FROM proposta_versao WHERE proposta_id = p.id AND estado = 'rascunho'),
+               EXISTS (SELECT 1 FROM proposta_versao WHERE proposta_id = p.id AND estado = 'pendente'),
+               coalesce(u.estado = 'aprovada', false),
+               coalesce(a.novos, 0), coalesce(a.sem_sku, 0), coalesce(v.validacoes, '{}'),
+               EXISTS (SELECT 1 FROM proposta_sage_doc d WHERE d.proposta_id = p.id AND d.estado = 'ATIVO')
+        FROM proposta p
+        LEFT JOIN LATERAL (SELECT id, estado FROM proposta_versao WHERE proposta_id = p.id
+                           ORDER BY n DESC LIMIT 1) u ON true
+        LEFT JOIN LATERAL (
+            SELECT count(*) FILTER (WHERE l.pedido_artigo_id IS NOT NULL) AS novos,
+                   count(*) FILTER (WHERE l.pedido_artigo_id IS NOT NULL AND ls.linha_id IS NULL) AS sem_sku
+            FROM proposta_linha l LEFT JOIN linha_sku ls ON ls.linha_id = l.id
+            WHERE l.versao_id = u.id) a ON true
+        LEFT JOIN LATERAL (
+            SELECT array_agg(s.validacao) AS validacoes FROM linha_sku ls
+            JOIN sku s ON s.id = ls.sku_id JOIN proposta_linha l ON l.id = ls.linha_id
+            WHERE l.versao_id = u.id) v ON true
+        WHERE p.id = ANY(%s)
+        """, (list(proposta_ids),)).fetchall()
+    out: dict[int, FactosProposta] = {}
+    for pid, cancelada, rasc, pend, aprov, novos, sem_sku, validacoes, registada in rows:
+        out[int(pid)] = FactosProposta(
+            cancelada=cancelada, versao_rascunho=rasc, versao_pendente=pend, mais_recente_aprovada=aprov,
+            artigos_novos=novos > 0, skus_gerados=novos > 0 and sem_sku == 0,
+            skus_validados=bool(validacoes) and all(x in ("aprovado", "corrigido") for x in validacoes),
+            skus_rejeitados="rejeitado" in validacoes, guardrail_ativa=guardrail, registada=registada)
+    return out
