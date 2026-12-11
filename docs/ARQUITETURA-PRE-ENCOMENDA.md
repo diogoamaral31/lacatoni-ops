@@ -22,7 +22,7 @@
 | D8 | O email continua a ser o canal com o cliente. Um **LLM** interpreta as mensagens e propõe ações e respostas. |
 | D9 | Entre equipas, o canal é **trocável**: hoje email, amanhã outro. |
 | D10 | O SAGE é o **Sage 100c**. |
-| D11 | `AA` = **ano civil da encomenda**. |
+| D11 | `AA` = **ano civil da encomenda**, atribuído quando um SKU é **criado**. Um artigo repetido **reutiliza o SKU existente** e mantém o `AA` original (ADR-0002, Q4). |
 | D12 | A hierarquia de códigos repete-se em cada segmento: pai → malha → cor → tamanho. |
 | D13 | **Não há aprovação parcial.** Cada versão enviada fica `pendente`, `aprovada` ou `não aprovada` (quando o cliente pede alterações). |
 | D14 | Existe uma **tabela de preços**, a carregar na app. |
@@ -132,7 +132,7 @@ flowchart TD
 | C10 | Pedido de alteração à maquete | Nova versão da tarefa de Design; a versão da proposta aponta para uma **maquete concreta** (versão fixa), que não muda depois do envio |
 | C11 | Colisão de SKU: o código já existe no SAGE **com atributos diferentes** | Unicidade na app e verificação prévia via Bridge; colisão → exceção, nunca sobrescrever. **Mesmos componentes = reutilização**, não colisão (C13) |
 | C12 | O SAGE falha a meio (artigos criados, encomenda não; ou resultado desconhecido) | Saga com fencing e estado `INCERTO` (4.3): nunca se repete uma escrita sem antes ler pela referência |
-| C13 | Artigo repetido de uma época anterior | Pesquisa obrigatória no catálogo antes de pedir maquete. **Por omissão reutiliza-se o SKU existente** (precisa de confirmação, Q4, que passa a bloqueante); gerar um com o `AA` novo só se o negócio o decidir |
+| C13 | Artigo repetido de uma época anterior | Pesquisa obrigatória no catálogo antes de pedir maquete. **Reutiliza-se o SKU existente** (decidido, Q4/ADR-0002); o `AA` do SKU reutilizado é o do ano em que foi criado |
 | C14 | Proposta iniciada em dezembro, aprovada em janeiro | O `AA` é o ano civil da **encomenda definitiva** (data de aprovação), por isso os SKUs só são gerados na aprovação |
 | C15 | O mesmo email chega a várias caixas (CC a dois comerciais) | Deduplicação pelo `internetMessageId`: uma única mensagem, ligada às caixas onde apareceu |
 | C16 | Mensagens do cliente fora de ordem | A interpretação guarda a `versao_base_id` em que foi feita; **à aceitação** verifica-se se ainda é a vigente (senão fica obsoleta e é recalculada). A decisão corre com lock por proposta |
@@ -510,7 +510,7 @@ Cada ADR passa a ficar em `docs/adr/` (com contexto, alternativas, consequência
 | ID | Decisão Tomada | Benefício Adquirido | Custo Aceite | Estado |
 | :--- | :--- | :--- | :--- | :--- |
 | ADR-11 | Versões imutáveis na app, com estados `pendente`/`aprovada`/`não aprovada` | Resolve PP1 e PP3; histórico e diff | A app passa a ser a fonte de verdade do pré-SAGE | Aceite |
-| ADR-12 | O orçamento é a v1, com a tabela de preços na app | Acabam os artigos pendentes | É preciso manter a tabela de preços sincronizada (origem a definir) | Proposto (até ao ADR da Q6) |
+| ADR-12 | O orçamento é a v1, com a tabela de preços na app | Acabam os artigos pendentes | É preciso manter a tabela de preços sincronizada (origem a definir) | Aceite (ADR-0003) |
 | ADR-13 | SKU por função pura e 4 níveis hierárquicos | Elimina PP2; códigos completos e únicos | Catálogos (moldes, malhas, cores, códigos de cliente) para manter | Aceite |
 | ADR-14 | A app escreve no Sage 100c por outbox + saga | Fim da dupla digitação | Acoplamento à API COM; supera a D1 | Proposto (até ao go da PE-004) |
 | ADR-15 | LLM só sugere; humano confirma | Ganho de tempo sem risco contratual | Não é automação total | Aceite |
@@ -572,15 +572,15 @@ Cada ADR passa a ficar em `docs/adr/` (com contexto, alternativas, consequência
 | Q1 | Produto SAGE | ✅ Sage 100c (D10). **Novo:** versão exata, onde está instalado e se há parceiro Sage que apoie a integração |
 | Q2 | Significado de `AA` | ✅ Ano civil da encomenda (D11) |
 | Q3 | Hierarquia dos códigos | ✅ 4 níveis (D12) |
-| Q4 | Molde global ou por cliente? Artigo repetido mantém o SKU ou ganha `AA` novo? | **Aberta e bloqueante** (condiciona o gerador e a unicidade com `AA`, D11, C13). Por omissão: molde global e reutilizar o SKU (contradiz D11/C14 à letra) |
+| Q4 | Molde global ou por cliente? Artigo repetido mantém o SKU ou ganha `AA` novo? | ✅ Molde **global**; artigo repetido **reutiliza o SKU** e o `AA` original (ADR-0002, 2026-12-11) |
 | Q5 | Aprovação parcial | ✅ Não existe (D13) |
-| Q6 | Preços | ✅ Tabela existente (D14). **Novo:** onde é mantida depois de carregada (na app ou no Sage 100c)? |
+| Q6 | Preços | ✅ Tabela existente (D14), **mantida na app** por importação de ficheiro (ADR-0003, 2026-12-11) |
 | Q7 | Caixas de email | Desconhecido; a arquitetura suporta N caixas |
 | Q8 | Formatos dos pedidos | ✅ PDF, CSV e corpo (D15). **Novo:** os CSV seguem algum modelo comum ou cada clube manda o seu? |
 | Q9 | Restrições de privacidade no LLM | ✅ Negligenciadas nesta fase (D16), **com as condições mínimas de 5.D antes do shadow** (Q13) |
-| Q10 | Validação de códigos | ✅ Gerador + guardrail inicial (D17). **Novo:** quem aprova os SKUs enquanto a guardrail estiver ativa? |
+| Q10 | Validação de códigos | ✅ Gerador + guardrail inicial (D17). Aprova o papel **`validador_sku`** (ADR-0004, 2026-12-11) |
 | Q11 | O Sage 100c deixa alterar uma encomenda já criada? | ✅ Não (D18): só se escreve a versão final |
 | Q12 | Onde está o `arquitetura-producao-lacatoni.md` (stack "igual ao doc de produção", casos E14 e E17, numeração dos ADR) e o módulo de produção? | **Aberta.** Bloqueia a PE-007 e a PE-210 (A14) |
-| Q13 | Quem é o responsável pelo tratamento que aceita o risco do D16 e que subcontratante/modelo se usa? | **Aberta.** Condição para o shadow (F3) |
+| Q13 | Quem é o responsável pelo tratamento que aceita o risco do D16 e que subcontratante/modelo se usa? | **Aberta.** Condição para o shadow (F3). Dossier de decisão em `docs/DOSSIER-Q13-RGPD-LLM.md` |
 | Q14 | Qual é o volume de emails fora do pico (dez–jan)? | **Aberta.** Mede-se na S1; condiciona a duração do shadow |
 | Q15 | O Sage tem um campo pesquisável para a referência externa e permite anular por API? | **Aberta.** Responde a PE-004 (P12) |

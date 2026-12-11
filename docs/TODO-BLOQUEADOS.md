@@ -11,11 +11,8 @@
 | Q1: **empresa de testes** do Sage 100c (e licença da API COM) | Diogo (sem TI: como obter?) | PE-010, PE-004, PE-005, PE-012 e toda a F2 | Único blocker grande que resta do lado do Sage. Há de ser o Diogo a montá-la: cópia da base para uma instância separada e licença/chaves para a API COM, provavelmente através do revendedor Sage (confirmar a versão exata do 100c e se a licença cobre a `ApiGestao`). Sem isto não há teste de escrita COM (P13). |
 | Consentimento do administrador M365 e caixa de teste | Admin M365 | PE-003, PE-117, PE-112, login SSO (ADR-0001) | Pedir hoje o consentimento para permissões de aplicação limitadas a caixas. Responder também à P8 (n.º e tipo de caixas). |
 | Q12: onde estão `arquitetura-producao-lacatoni.md` e o módulo de produção | Diogo | Confirmação do stack, PE-210, numeração dos ADR | Assumido: Python 3.11, FastAPI, Postgres. A app de produção atual é um protótipo JS com Supabase. Confirmar ou mudar o stack. |
-| Q4: molde global ou por cliente; artigo repetido reutiliza o SKU ou ganha `AA` novo | Negócio | PE-102, PE-109, PE-114 (gerador de SKU) | Por omissão: molde global e reutilizar o SKU. **Contradiz D11/C14 à letra**, por isso precisa de confirmação. |
-| Q6: onde se mantém a tabela de preços | Negócio | PE-106 | Por omissão: na app, por importação de ficheiro. |
-| Q10: quem aprova SKUs | Negócio | PE-115 | Por omissão: papel `validador_sku`, atribuível na administração. |
 | Q8: modelo comum de CSV dos clientes | Comerciais | PE-305 | Por omissão: mapeamento de colunas por cliente. |
-| Q13: responsável pelo tratamento e fornecedor do LLM (D16) | Lacatoni (RGPD) | PE-313, PE-310 e o arranque do shadow (F3) | Sem resposta o shadow não arranca. Condições mínimas em 5.D. |
+| Q13: responsável pelo tratamento e fornecedor do LLM (D16) | Lacatoni (RGPD) | PE-313, PE-310 e o arranque do shadow (F3) | Sem resposta o shadow não arranca. Condições mínimas em 5.D. Dossier pronto para o responsável: [DOSSIER-Q13-RGPD-LLM.md](DOSSIER-Q13-RGPD-LLM.md). |
 | Q14: volume de emails fora do pico | Diogo | PE-001, PE-310 | Medir na S1. |
 | Confirmação do ADR-0001 (login SSO com Entra) | Diogo | Primeiro endpoint web (PE-107) | Aceitar ou propor alternativa. |
 
@@ -113,7 +110,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Verificação no Sage antes de gerar (C11) | `gerar_skus_da_versao(..., verificacao_sage_ok=...)` recebe o resultado como parâmetro, porque `comercial` não pode importar `sage`. Quem orquestra (job, PE-201) tem de fazer a pesquisa no Sage e passar `False` se o Sage estiver offline: nesse caso lança `VerificacaoPendente` e não gera nada. |
 | Fluxo "corrigir" da guardrail (PE-115) | `CORRIGIR` aprova o SKU com a correção registada (motivo + tipo de erro; conta para o KN4 e reinicia o critério). `REJEITAR` devolve a proposta a `a_codificar` (fact `skus_rejeitados`), mas **ainda não existe** a operação de regenerar SKUs rejeitados nem substituí-los na linha (`linha_sku` é de escrita única). Decidir o procedimento com quem valida. |
 | Critério para desligar a guardrail | Implementado como 200 nós de catálogo (`artigo_cor`) validados sem correção **e** 28 dias desde a última correção (ou desde o primeiro). Os números vêm do parecer A10; confirmar. `criterio_guardrail` só informa: `desligar_guardrail` não o exige, só as duas pessoas. |
-| Molde (Q4, pendente) | Por omissão, molde global com o número seguinte (`proximo_molde`, lock consultivo), atribuído na geração se o pedido não tiver molde. Se a resposta for "molde por cliente", só muda `proximo_molde` e `garantir_molde`. |
+| Molde (Q4, **decidido: global**, ADR-0002) | Molde global com o número seguinte (`proximo_molde`, lock consultivo), atribuído na geração se o pedido não tiver molde. Se a resposta for "molde por cliente", só muda `proximo_molde` e `garantir_molde`. |
 | Prefixo XX | Vem do pedido de artigo (`prefixo_id`) ou, se faltar, do único `cliente_prefixo` do cliente. Com zero ou vários prefixos dá erro `sem_registo` e o comercial tem de escolher. Ainda não há ecrã nem comando para fixar o prefixo no pedido. |
 | Cor da linha | A geração exige `proposta_linha.cor` com 4 caracteres (CCCC). Falta decidir como a UI (PE-107) recolhe as duas cores. |
 | `kn4` | Conta só SKUs com validação humana, por `gerado_em`; a janela é escolhida por quem consulta (painel, PE-118). |

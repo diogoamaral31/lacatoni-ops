@@ -152,11 +152,11 @@ Encontrados ao decompor o documento e ao cruzá-lo com o `gestao-producao-lacato
 | Q13 · Responsável pelo tratamento e fornecedor do LLM (D16) | PE-313, PE-310 | Nenhuma: **o shadow não arranca** |
 | Q14 · Volume de emails fora do pico | PE-001, PE-310 | Medir na S1; o shadow dura até haver n por intenção e formato |
 | Q15 · Campo pesquisável para a referência externa e anulação por API | PE-004 | Nenhuma: é resultado do spike (P12) |
-| Q4 · Molde global ou por cliente (**bloqueante**) | PE-102 | Global. Os exemplos apontam para isso: o molde `126` aparece com `QC`, `TT` e `LC` |
-| Q4 · Artigo repetido mantém o SKU ou ganha `AA` novo (**bloqueante**) | PE-109, PE-114 | Reutilizar o SKU existente. **Contradiz D11/C14 à letra**, por isso precisa de confirmação |
-| Q6 · Onde se mantém a tabela de preços | PE-106 | Na app, por importação de ficheiro |
+| ✅ Q4 · Molde global ou por cliente | PE-102 | **Decidido (2026-12-11): global** (ADR-0002) |
+| ✅ Q4 · Artigo repetido mantém o SKU ou ganha `AA` novo | PE-109, PE-114 | **Decidido (2026-12-11): reutiliza o SKU** e o `AA` original (ADR-0002) |
+| ✅ Q6 · Onde se mantém a tabela de preços | PE-106 | **Decidido (2026-12-11): na app**, por importação de ficheiro (ADR-0003) |
 | Q8 · Modelo comum de CSV | PE-305 | Mapeamento de colunas por cliente |
-| Q10 · Quem aprova SKUs | PE-115 | Um papel `validador_sku`, atribuível na administração |
+| ✅ Q10 · Quem aprova SKUs | PE-115 | **Decidido (2026-12-11):** papel `validador_sku`, atribuível na administração (ADR-0004) |
 | Nova · C04 numa encomenda já parcialmente expedida ou faturada | PE-206 | Não anular; abrir exceção manual |
 | Nova · Os 4 níveis de código (D12) existem como registos no Sage, ou só o SKU? | PE-004, PE-204 | Nenhuma: é resultado do spike |
 
