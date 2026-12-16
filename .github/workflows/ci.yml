@@ -21,6 +21,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.11", cache: pip}
+      # o pip e o setuptools que vêm no runner têm vulnerabilidades conhecidas: atualizar antes do pip-audit
+      - run: python -m pip install --upgrade pip setuptools
       - run: pip install -e ".[dev]" pip-audit
       - run: ruff check src tests
       - run: python -m lacatoni_ops.platform.migracoes_seguras
