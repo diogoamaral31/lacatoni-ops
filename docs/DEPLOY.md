@@ -55,7 +55,24 @@ $env:LACATONI_DATABASE_URL = "postgresql://UTILIZADOR:PALAVRA_PASSE@SERVIDOR:543
 
 - Entram os **clientes reais**.
 - Artigos que o Sage não devolva ficam inativos, e o mesmo para clientes com código Sage (nada é apagado). Numa base com os dados de demonstração, os 4 artigos de exemplo ficam inativos.
-- **Ainda não corre sozinho** de 15 em 15 minutos: falta montar o agendamento (PE-122).
+- Para correr sozinho, ver a secção seguinte.
+
+## 2.1 Sincronizar de 15 em 15 minutos
+
+Só depois de a primeira leitura (secções 1 e 2) ter corrido bem à mão. A máquina é uma Windows que esteja sempre ligada, com acesso ao servidor do Sage e à base da app, e com o `.env` e o `.venv` das secções acima.
+
+1. Gravar o URL da base num ficheiro fora da pasta do projeto, que só essa conta possa ler. Assim a palavra-passe não aparece na tarefa agendada.
+2. Ver o que vai ser feito, sem registar nada:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\sage\agendar.ps1 -FicheiroBd C:\segredos\lacatoni-bd.txt -WhatIf
+   ```
+3. Registar (o mesmo sem `-WhatIf`). Para correr mesmo sem ninguém com sessão iniciada, acrescentar `-SemSessao` numa PowerShell de administrador.
+4. Confirmar em `var\sage-sync.log` que a primeira execução terminou com `código 0`.
+
+Para parar: `powershell -ExecutionPolicy Bypass -File .\scripts\sage\agendar.ps1 -Remover`.
+
+- Só lê do Sage. Se uma execução ainda estiver a correr, a seguinte não faz nada.
+- Se passar mais de 30 minutos sem uma leitura completa, a administração recebe um aviso na app (um por dia), desde que o worker esteja a correr sobre a mesma base. Isso também acontece depois de uma leitura feita à mão que não se chegue a agendar.
 
 ## Atenção
 A ligação usa a mesma conta dos outros projetos (`sa`), que pode escrever em todo o Sage. O que o impede é o código da app, que só aceita uma instrução `SELECT` de cada vez. Ver a decisão no [runbook do Sage](runbooks/PE-009-PE-010-PE-011-sage.md).

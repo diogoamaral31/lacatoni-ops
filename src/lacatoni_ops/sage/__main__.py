@@ -14,6 +14,8 @@ from .leitura import LeitorSage, SageError
 from .ligacao import leitor_do_ambiente
 from .sync import sincronizar_artigos, sincronizar_clientes
 
+_LOCK = 122                   # uma sincronização de cada vez (o agendamento pode apanhar uma ainda a correr)
+
 
 def correr(argv: Sequence[str] | None = None, *, leitor: LeitorSage | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m lacatoni_ops.sage", description=__doc__)
@@ -26,6 +28,10 @@ def correr(argv: Sequence[str] | None = None, *, leitor: LeitorSage | None = Non
             print(f"clientes: {len(leitor.clientes())}")
             return 0
         with psycopg.connect(database_url(), autocommit=True) as conn:
+            row = conn.execute("SELECT pg_try_advisory_lock(%s)", (_LOCK,)).fetchone()
+            if not row or not row[0]:                   # o lock solta-se ao fechar a ligação
+                print("já há uma sincronização a correr; nada a fazer")
+                return 0
             for tipo, sincronizar in (("artigos", sincronizar_artigos), ("clientes", sincronizar_clientes)):
                 sid = sincronizar(conn, leitor)
                 row = conn.execute("SELECT lidos, criados, desativados FROM sage_sync WHERE id = %s",

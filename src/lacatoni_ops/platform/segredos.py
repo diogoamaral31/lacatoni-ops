@@ -29,7 +29,7 @@ def _ler(nome: str, env: Mapping[str, str]) -> str | None:
     ficheiro = env.get(f"{nome}_FILE")
     if ficheiro:
         try:
-            return Path(ficheiro).read_text(encoding="utf-8").strip() or None
+            return Path(ficheiro).read_text(encoding="utf-8-sig").strip() or None   # o Windows pode gravar com BOM
         except OSError as e:
             raise SegredoEmFalta(f"{nome}: ficheiro {ficheiro} ilegível") from e
     valor = env.get(nome)

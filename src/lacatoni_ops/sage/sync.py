@@ -10,10 +10,12 @@ import psycopg
 
 from lacatoni_ops.catalogo import importar_artigos
 from lacatoni_ops.comercial import importar_clientes
+from lacatoni_ops.platform.alertas import Alerta, Gravidade
 
 from .leitura import LeitorSage
 
 LIMITE_ATRASO_MIN = 15.0
+LIMITE_ALERTA_MIN = 2 * LIMITE_ATRASO_MIN        # falharam duas leituras seguidas
 
 
 def _agora() -> datetime:
@@ -66,3 +68,18 @@ def desatualizado(conn: psycopg.Connection, tipo: str, agora: datetime | None = 
                   limite_min: float = LIMITE_ATRASO_MIN) -> bool:
     a = atraso_minutos(conn, tipo, agora)
     return a is None or a > limite_min
+
+
+def alertas_do_sage(conn: psycopg.Connection, agora: datetime | None = None) -> list[Alerta]:
+    """PE-122/126: a sincronização parou. Sem nenhuma tentativa não diz nada (ainda não foi ligada);
+    se nunca chegou ao fim, o atraso conta desde a primeira tentativa."""
+    agora = agora or _agora()
+    out: list[Alerta] = []
+    for tipo, desde in conn.execute(
+            "SELECT tipo, coalesce(max(concluida_em), min(iniciada_em)) FROM sage_sync GROUP BY tipo ORDER BY tipo"):
+        minutos = (agora - desde).total_seconds() / 60
+        if minutos > LIMITE_ALERTA_MIN:
+            ha = f"{minutos // 60:.0f} h" if minutos >= 120 else f"{minutos:.0f} min"
+            out.append(Alerta("sage_desatualizado", Gravidade.AVISO,
+                              f"os {tipo} do Sage não são atualizados há {ha} (ver o registo da sincronização)", tipo))
+    return out

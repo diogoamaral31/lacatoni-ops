@@ -108,3 +108,9 @@ def test_app_cannot_sign_commands_without_a_kms() -> None:
     from lacatoni_ops.platform.segredos import AssinadorIndisponivel
     with pytest.raises(AssinadorIndisponivel):
         SemAssinador().assinar(proposta_id=1, versao_id=1, payload_hash="x")
+
+
+def test_secret_file_saved_by_windows_with_a_bom_is_read_clean(tmp_path: Path) -> None:
+    f = tmp_path / "bd"
+    f.write_text("postgresql://u:p@servidor/bd\r\n", encoding="utf-8-sig")
+    assert ler_segredo("X", {"X_FILE": str(f)}) == "postgresql://u:p@servidor/bd"

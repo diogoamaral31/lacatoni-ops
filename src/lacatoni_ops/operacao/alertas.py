@@ -15,6 +15,7 @@ from lacatoni_ops.platform.alertas import (
     alertas_da_fila,
     alertas_de_credenciais,
 )
+from lacatoni_ops.sage import alertas_do_sage
 
 
 def alertas_da_operacao(conn: psycopg.Connection, *, expiram: dict[str, date], erros_5xx: float = 0) -> list[Alerta]:
@@ -31,4 +32,4 @@ def alertas_da_operacao(conn: psycopg.Connection, *, expiram: dict[str, date], e
     if paradas := notificacoes_paradas(conn):
         out.append(Alerta("notificacoes_por_enviar", Gravidade.AVISO,
                           f"{paradas} notificação(ões) por enviar há mais de 15 min (worker parado?)"))
-    return out
+    return out + alertas_do_sage(conn)
