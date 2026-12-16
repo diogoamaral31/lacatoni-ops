@@ -28,6 +28,7 @@ from .edicao import (
     editar_linha,
     remover_linha,
     revisao_da_versao,
+    trocar_pedido_artigo,
 )
 from .estados import (
     ESTADOS_DECIDIDOS,
@@ -74,6 +75,7 @@ from .resposta import (
     diff_para_decisao,
     registar_resposta,
     resolver_versao,
+    versao_anterior,
 )
 from .servico import (
     Conflito,
@@ -92,7 +94,7 @@ from .servico import (
 
 __all__ = [
     "RespostaCliente", "ResultadoResposta", "TipoResposta", "VersaoNaoResolvida", "diff_para_decisao",
-    "registar_resposta", "resolver_versao",
+    "registar_resposta", "resolver_versao", "versao_anterior", "trocar_pedido_artigo",
     "ErrosGeracao", "VerificacaoPendente", "gerar_skus_da_versao",
     "carregar_factos_em_lote", "ConflitoEdicao", "abrir_edicao", "adicionar_grelha", "editar_linha", "remover_linha", "revisao_da_versao",
     "Aviso", "Divergencia", "ImportacaoInvalida", "PreVisualizacao", "PrecoRequerAprovacao",

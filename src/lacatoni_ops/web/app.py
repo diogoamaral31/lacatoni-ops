@@ -166,7 +166,25 @@ def _linhas(conn: psycopg.Connection, versao_id: int) -> list[dict[str, Any]]:
             for r in rows]
 
 
-def _diff_json(d: com.Diff | None) -> dict[str, Any] | None:
+def _campos_do_diff(conn: psycopg.Connection, campos: dict[str, tuple[Any, Any]]) -> dict[str, list[str]]:
+    """Os ids de artigo novo e de maquete passam a texto que uma pessoa reconhece."""
+    def artigo(i: int | None) -> str:
+        r = conn.execute("SELECT descricao FROM pedido_artigo WHERE id = %s", (i,)).fetchone()
+        return str(r[0]) if r else "—"
+
+    def maquete(i: int | None) -> str:
+        r = conn.execute("SELECT n, nome FROM maquete WHERE id = %s", (i,)).fetchone()
+        return f"n.º {r[0]} · {r[1]}" if r else "sem maquete"
+
+    nomes = {"pedido_artigo_id": ("artigo", artigo), "maquete_versao_id": ("maquete", maquete)}
+    out: dict[str, list[str]] = {}
+    for campo, (antes, depois) in campos.items():
+        nome, texto = nomes.get(campo, (campo, str))
+        out[nome] = [texto(antes), texto(depois)]
+    return out
+
+
+def _diff_json(conn: psycopg.Connection, d: com.Diff | None) -> dict[str, Any] | None:
     if d is None:
         return None
 
@@ -176,8 +194,7 @@ def _diff_json(d: com.Diff | None) -> dict[str, Any] | None:
 
     return {"vazio": d.vazio, "acrescentadas": [linha(x) for x in d.acrescentadas],
             "removidas": [linha(x) for x in d.removidas],
-            "alteradas": [{"linha_key": a.linha_key,
-                           "campos": {k: [str(v[0]), str(v[1])] for k, v in a.campos.items()}}
+            "alteradas": [{"linha_key": a.linha_key, "campos": _campos_do_diff(conn, a.campos)}
                           for a in d.alteradas]}
 
 
@@ -209,7 +226,7 @@ def detalhe_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -
         "versao": alvo[0] if alvo else None,
         "linhas": _linhas(conn, alvo[0]) if alvo else [],
         "revisao": com.revisao_da_versao(conn, alvo[0]) if alvo else None,
-        "diff": _diff_json(com.diff_para_decisao(conn, alvo[0])) if alvo else None,
+        "diff": _diff_json(conn, des.diff_para_decisao(conn, alvo[0])) if alvo else None,
         "tarefas": tarefas, "eventos": eventos,
     }
 
@@ -531,6 +548,32 @@ class AlteracaoMaquete(BaseModel):
 def alteracao_maquete(tid: int, body: AlteracaoMaquete, conn: Conn, u: User) -> dict[str, str]:
     des.pedir_alteracao_maquete(conn, tarefa_id=tid, motivo=body.motivo, autor=u)
     return {"estado": "pedida"}
+
+
+class CancelarTarefa(BaseModel):
+    motivo: str
+
+
+@router.post("/design/tarefas/{tid}/cancelar")
+def cancelar_tarefa(tid: int, body: CancelarTarefa, conn: Conn, u: User) -> dict[str, str]:
+    des.cancelar_tarefa(conn, tarefa_id=tid, motivo=body.motivo, autor=u)
+    return {"estado": "cancelada"}
+
+
+class TrocarArtigo(BaseModel):
+    pedido_artigo_id: int
+    revisao: str
+
+
+@router.post("/design/tarefas/{tid}/trocar-artigo")
+def trocar_artigo(tid: int, body: TrocarArtigo, conn: Conn, u: User) -> dict[str, Any]:
+    nova = des.trocar_artigo(conn, tarefa_id=tid, pedido_artigo_id=body.pedido_artigo_id,
+                             revisao=body.revisao, autor=u)
+    row = conn.execute("SELECT v.id FROM design_tarefa t JOIN proposta_versao v ON v.proposta_id = t.proposta_id"
+                       " WHERE t.id = %s AND v.estado = 'rascunho'", (nova,)).fetchone()
+    if row is None:
+        raise RuntimeError('rascunho desapareceu')
+    return {"tarefa_id": nova, "revisao": com.revisao_da_versao(conn, row[0])}
 
 
 @router.get("/ficheiros/{sha}")

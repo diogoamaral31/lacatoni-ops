@@ -64,12 +64,18 @@ def resolver_versao(conn: psycopg.Connection, proposta_id: int, in_reply_to: str
     return None
 
 
-def diff_para_decisao(conn: psycopg.Connection, versao_id: int) -> Diff | None:
-    """Diferenças da versão face à anterior, para quem decide. A v1 não tem anterior."""
+def versao_anterior(conn: psycopg.Connection, versao_id: int) -> int | None:
     row = conn.execute(
         "SELECT a.id FROM proposta_versao v JOIN proposta_versao a"
         " ON a.proposta_id = v.proposta_id AND a.n = v.n - 1 WHERE v.id = %s", (versao_id,)).fetchone()
-    return diff_versoes(conn, int(row[0]), versao_id) if row else None
+    return int(row[0]) if row else None
+
+
+def diff_para_decisao(conn: psycopg.Connection, versao_id: int) -> Diff | None:
+    """Diferenças da versão face à anterior, para quem decide. A v1 não tem anterior.
+    Não vê maquetes (são do módulo `design`): a app usa `design.diff_para_decisao`."""
+    anterior = versao_anterior(conn, versao_id)
+    return diff_versoes(conn, anterior, versao_id) if anterior is not None else None
 
 
 def registar_resposta(conn: psycopg.Connection, *, proposta_id: int, resposta: RespostaCliente,

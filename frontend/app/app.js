@@ -131,7 +131,7 @@ function diffHtml(df) {
   if (!df || df.vazio) return "";
   const a = df.acrescentadas.map(x => `<div class="diffa">+ ${esc(x.cor)} ${esc(x.tamanho)} × ${x.qtd}</div>`).join("");
   const r = df.removidas.map(x => `<div class="diffr">− ${esc(x.cor)} ${esc(x.tamanho)} × ${x.qtd}</div>`).join("");
-  const c = df.alteradas.map(x => `<div class="diffc">~ ${esc(x.linha_key)}: ${Object.entries(x.campos).map(([k, [p, q]]) => `${esc(k)} ${esc(p)} → ${esc(q)}`).join("; ")}</div>`).join("");
+  const c = df.alteradas.map(x => `<div class="diffc">~ ${esc(x.linha_key)}: ${Object.entries(x.campos).map(([k, [p, q]]) => `${esc(k)}: ${esc(p)} → ${esc(q)}`).join("; ")}</div>`).join("");
   return `<div class="card"><h2>O que mudou face à versão anterior</h2>${a}${r}${c}</div>`;
 }
 function designHtml(d, edita) {
@@ -139,7 +139,9 @@ function designHtml(d, edita) {
   if (!d.tarefas.length && !pendentes.length) return "";
   const ts = d.tarefas.map(t => `<div style="margin-bottom:10px"><b>${esc(t.artigo)}</b> ${pill(t.estado, TAREFA)}
     <div class="small mut">${esc(t.briefing)}</div>${t.maquetes.map(m => `<a class="small dl" href="#" data-h="${m.hash}" data-n="${esc(m.nome)}">maquete ${m.n}: ${esc(m.nome)}</a>`).join(" · ")}
-    ${t.estado === "entregue" && d.e_dono ? ` <button class="btn s" data-alt="${t.id}">Pedir alteração</button>` : ""}</div>`).join("");
+    ${d.e_dono && !d.cancelada ? `<div class="row" style="margin-top:4px">${t.estado === "entregue" ? `<button class="btn s" data-alt="${t.id}">Pedir alteração</button>` : ""}
+    ${edita && d.linhas.some(l => l.pedido_artigo_id === t.pedido_artigo_id) ? `<button class="btn s" data-troca="${t.id}">Trocar artigo</button>` : ""}
+    <button class="btn s d" data-cancela="${t.id}">Cancelar pedido</button></div>` : ""}</div>`).join("");
   const ps = pendentes.map(l => `<button class="btn s" data-tarefa="${l.pedido_artigo_id}">Pedir maquete: ${esc(l.artigo_novo)}</button>`).join(" ");
   return `<div class="card"><h2>Design</h2>${ts}${ps}</div>`;
 }
@@ -196,6 +198,10 @@ async function proposta(id, versao) {
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/design`, {method: "POST", body: {pedido_artigo_id: +b.dataset.tarefa, briefing: $("#br", m).value}}); fechar(); proposta(id); }, "Maquete pedida"); }); });
   $$("[data-alt]").forEach(b => { b.onclick = () => modal('<h2>Pedir alteração à maquete</h2><div class="f"><label>O que mudar</label><textarea id="mo"></textarea></div><div class="row"><button class="btn p" id="ok">Pedir</button><button class="btn" onclick="fechar()">Cancelar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/design/tarefas/${b.dataset.alt}/alteracao`, {method: "POST", body: {motivo: $("#mo", m).value}}); fechar(); proposta(id); }, "Alteração pedida"); }); });
+  $$("[data-cancela]").forEach(b => { b.onclick = () => modal('<h2>Cancelar o pedido de maquete</h2><p class="sub">As versões já enviadas mantêm a maquete que o cliente viu.</p><div class="f"><label>Motivo (obrigatório)</label><textarea id="mc"></textarea></div><div class="row"><button class="btn d" id="ok">Cancelar pedido</button><button class="btn" onclick="fechar()">Voltar</button></div>',
+    m => { $("#ok", m).onclick = () => agir(async () => { await api(`/design/tarefas/${b.dataset.cancela}/cancelar`, {method: "POST", body: {motivo: $("#mc", m).value}}); fechar(); proposta(id); }, "Pedido cancelado"); }); });
+  $$("[data-troca]").forEach(b => { b.onclick = () => modal('<h2>Trocar o artigo</h2><p class="sub">As linhas deste rascunho passam para o outro artigo novo e o Design recebe um pedido com o mesmo briefing.</p><div class="f"><label>ID do outro pedido de artigo novo</label><input id="pn" inputmode="numeric"></div><p class="small mut">Faz primeiro a pesquisa e o pedido em <a href="#/artigos" onclick="fechar()">Artigos</a>.</p><div class="row"><button class="btn p" id="ok">Trocar</button><button class="btn" onclick="fechar()">Voltar</button></div>',
+    m => { $("#ok", m).onclick = () => agir(async () => { const r = await api(`/design/tarefas/${b.dataset.troca}/trocar-artigo`, {method: "POST", body: {pedido_artigo_id: +$("#pn", m).value, revisao: REV}}); REV = r.revisao; fechar(); proposta(id); }, "Artigo trocado"); }); });
   $$(".dl").forEach(a => { a.onclick = e => { e.preventDefault(); descarregar(a.dataset.h, a.dataset.n); }; });
 }
 async function envioDialog(pid, vid) {

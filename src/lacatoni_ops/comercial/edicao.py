@@ -93,6 +93,18 @@ def remover_linha(conn: psycopg.Connection, *, linha_id: int, autor: Utilizador,
         return revisao_da_versao(conn, versao_id)
 
 
+def trocar_pedido_artigo(conn: psycopg.Connection, *, versao_id: int, autor: Utilizador, revisao: str,
+                         de: int, para: int) -> str:
+    """Passa as linhas do artigo novo `de` para o `para`, num rascunho. Devolve a nova revisão."""
+    with conn.transaction():
+        abrir_edicao(conn, versao_id, autor, revisao)
+        mudadas = conn.execute("UPDATE proposta_linha SET pedido_artigo_id = %s WHERE versao_id = %s"
+                               " AND pedido_artigo_id = %s", (para, versao_id, de)).rowcount
+        if not mudadas:
+            raise Conflito("o rascunho não tem linhas deste artigo")
+        return revisao_da_versao(conn, versao_id)
+
+
 def adicionar_grelha(conn: psycopg.Connection, *, versao_id: int, autor: Utilizador, revisao: str,
                      cor: str, preco_unit: Decimal, quantidades: Mapping[str, int],
                      sku_id: int | None = None, pedido_artigo_id: int | None = None,

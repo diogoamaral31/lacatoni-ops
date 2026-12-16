@@ -11,12 +11,18 @@ import psycopg
 
 from lacatoni_ops.comercial import (
     Conflito,
+    Diff,
     EstadoProposta,
     FactosExternos,
+    LinhaSnapshot,
     carregar_factos_em_lote,
+    carregar_snapshot,
+    diff,
     emitir_evento,
     enviar_versao,
     estado_proposta_db,
+    trocar_pedido_artigo,
+    versao_anterior,
 )
 from lacatoni_ops.comercial import estado_proposta as estado_de_factos
 from lacatoni_ops.platform.authz import Acao, Utilizador, exigir, exigir_dono
@@ -134,6 +140,79 @@ def pedir_alteracao_maquete(conn: psycopg.Connection, *, tarefa_id: int, motivo:
                       autor=autor.id, dados={"tarefa_id": tarefa_id, "alteracao_a": n})
 
 
+def cancelar_tarefa(conn: psycopg.Connection, *, tarefa_id: int, motivo: str, autor: Utilizador) -> None:
+    """O comercial dono desiste da maquete. As já enviadas ficam como o cliente as viu; o artigo
+    volta a ficar sem maquete e pode ter uma tarefa nova."""
+    exigir(autor, Acao.EDITAR_PROPOSTA)
+    if not motivo.strip():
+        raise ValueError("motivo obrigatório")
+    with conn.transaction():
+        pid, _, estado = _tarefa(conn, tarefa_id)
+        exigir_dono(autor, _comercial_da_proposta(conn, pid))
+        if estado == "cancelada":
+            raise Conflito("a tarefa já está cancelada")
+        conn.execute("UPDATE design_tarefa SET estado = 'cancelada', cancelada_em = now(), cancelada_por = %s,"
+                     " motivo_cancelamento = %s WHERE id = %s", (autor.id, motivo.strip(), tarefa_id))
+        emitir_evento(conn, tipo="maquete_cancelada", chave=str(tarefa_id), proposta_id=pid,
+                      autor=autor.id, dados={"tarefa_id": tarefa_id, "motivo": motivo.strip()})
+
+
+def trocar_artigo(conn: psycopg.Connection, *, tarefa_id: int, pedido_artigo_id: int, revisao: str,
+                  autor: Utilizador) -> int:
+    """Troca o artigo novo de uma tarefa: as linhas do rascunho passam para o outro pedido de artigo,
+    a tarefa antiga é cancelada e abre-se uma com o mesmo briefing e anexos. Devolve a nova."""
+    exigir(autor, Acao.EDITAR_PROPOSTA)
+    with conn.transaction():
+        pid, antigo, estado = _tarefa(conn, tarefa_id)
+        exigir_dono(autor, _comercial_da_proposta(conn, pid))
+        if estado == "cancelada":
+            raise Conflito("a tarefa está cancelada")
+        if pedido_artigo_id == antigo:
+            raise ValueError("o artigo novo é o mesmo")
+        if conn.execute("SELECT 1 FROM pedido_artigo WHERE id = %s", (pedido_artigo_id,)).fetchone() is None:
+            raise LookupError(f"pedido de artigo {pedido_artigo_id} não existe")
+        if conn.execute("SELECT 1 FROM design_tarefa WHERE proposta_id = %s AND pedido_artigo_id = %s"
+                        " AND estado <> 'cancelada'", (pid, pedido_artigo_id)).fetchone():
+            raise Conflito("esse artigo já tem uma tarefa de Design nesta proposta")
+        rascunho = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s AND estado = 'rascunho'",
+                                (pid,)).fetchone()
+        if rascunho is None:
+            raise Conflito("só se troca o artigo num rascunho: cria primeiro uma nova versão")
+        trocar_pedido_artigo(conn, versao_id=int(rascunho[0]), autor=autor, revisao=revisao,
+                             de=antigo, para=pedido_artigo_id)
+        t = conn.execute("SELECT briefing, prazo, responsavel_id FROM design_tarefa WHERE id = %s",
+                         (tarefa_id,)).fetchone()
+        if t is None:
+            raise RuntimeError(f'tarefa {tarefa_id} desapareceu')
+        anexos = [Anexo(str(h), str(n)) for h, n in conn.execute(
+            "SELECT hash, nome FROM design_anexo WHERE tarefa_id = %s ORDER BY id", (tarefa_id,))]
+        cancelar_tarefa(conn, tarefa_id=tarefa_id, motivo="troca de artigo", autor=autor)
+        return criar_tarefa(conn, proposta_id=pid, pedido_artigo_id=pedido_artigo_id, briefing=str(t[0]),
+                            autor=autor, prazo=t[1], responsavel_id=t[2], anexos=anexos)
+
+
+def diff_para_decisao(conn: psycopg.Connection, versao_id: int) -> Diff | None:
+    """O diff face à versão anterior, com a maquete de cada linha de artigo novo: a fixada no envio
+    ou, num rascunho, a que seria enviada agora."""
+    anterior = versao_anterior(conn, versao_id)
+    if anterior is None:
+        return None
+    return diff(_com_maquetes(conn, anterior), _com_maquetes(conn, versao_id))
+
+
+def _com_maquetes(conn: psycopg.Connection, versao_id: int) -> dict[str, LinhaSnapshot]:
+    row = conn.execute("SELECT proposta_id, estado FROM proposta_versao WHERE id = %s", (versao_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"versão {versao_id} não existe")
+    if row[1] == "rascunho":
+        maquetes = {p: maquete_vigente(conn, int(row[0]), p) for p in _artigos_novos_da_versao(conn, versao_id)}
+    else:
+        maquetes = dict(maquetes_da_versao(conn, versao_id))
+    return {k: replace(x, maquete_versao_id=maquetes.get(x.pedido_artigo_id))
+            if x.pedido_artigo_id is not None else x
+            for k, x in carregar_snapshot(conn, versao_id).items()}
+
+
 def maquete_vigente(conn: psycopg.Connection, proposta_id: int, pedido_artigo_id: int) -> int | None:
     """A maquete mais recente da tarefa viva, só se a tarefa estiver `entregue`."""
     row = conn.execute(
@@ -226,9 +305,11 @@ def estado_proposta(conn: psycopg.Connection, proposta_id: int,
 def tempo_em_design(conn: psycopg.Connection, tarefa_id: int, ate: datetime | None = None) -> float:
     """Horas úteis que a tarefa esteve à espera do Design: do pedido à 1.ª entrega e de cada
     pedido de alteração à entrega seguinte. Sem entrega, conta até `ate`."""
-    t = conn.execute("SELECT criada_em FROM design_tarefa WHERE id = %s", (tarefa_id,)).fetchone()
+    t = conn.execute("SELECT criada_em, cancelada_em FROM design_tarefa WHERE id = %s", (tarefa_id,)).fetchone()
     if t is None:
         raise LookupError(f"tarefa {tarefa_id} não existe")
+    if t[1] is not None:                      # cancelada: já não se espera pelo Design depois disso
+        ate = t[1] if ate is None else min(ate, t[1])
     inicios: list[datetime] = [t[0]] + [r[0] for r in conn.execute(
         "SELECT pedida_em FROM maquete_alteracao WHERE tarefa_id = %s ORDER BY apos_n", (tarefa_id,))]
     entregas: list[datetime] = [r[0] for r in conn.execute(
@@ -238,11 +319,11 @@ def tempo_em_design(conn: psycopg.Connection, tarefa_id: int, ate: datetime | No
         fim = entregas[i] if i < len(entregas) else ate
         if fim is None:
             raise ValueError("tarefa em aberto: indicar `ate`")
-        total += horas_uteis_entre(ini, fim)
+        total += horas_uteis_entre(ini, max(ini, fim))
     return total
 
 
-__all__ = ["Anexo", "MaqueteInfo", "MaquetePendente", "maquetes_vigentes", "atribuir_responsavel", "criar_tarefa",
+__all__ = ["cancelar_tarefa", "diff_para_decisao", "trocar_artigo", "Anexo", "MaqueteInfo", "MaquetePendente", "maquetes_vigentes", "atribuir_responsavel", "criar_tarefa",
            "entregar_maquete", "enviar_versao_com_maquetes", "estado_proposta", "maquete_vigente",
            "maquetes_da_versao", "pedir_alteracao_maquete", "sem_maquete", "tempo_em_design"]
 
