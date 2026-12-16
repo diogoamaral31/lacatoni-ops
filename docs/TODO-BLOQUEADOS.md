@@ -7,7 +7,7 @@
 
 | Blocker | Quem | Bloqueia | Pedido / próximo passo |
 | :--- | :--- | :--- | :--- |
-| Primeira leitura real do Sage pela app | **Diogo** | PE-001, PE-006, PE-122, PE-207 | Decidido (2026-12-16): sem conta própria; usa-se `SAGE_CONN_STR` como no `sage_con`/`lacatoni_sage`. Falta pôr a cadeia no `.env`, instalar o extra `[sage]` e correr `python -m lacatoni_ops.sage --dry-run` ([runbook](runbooks/PE-009-PE-010-PE-011-sage.md)). Só há comando manual: o agendamento de 15 min (PE-122) está por montar. |
+| Primeira leitura real do Sage pela app | **Diogo** | PE-001, PE-006, PE-122, PE-207 | Decidido (2026-12-16): sem conta própria; usa-se `SAGE_CONN_STR` como no `sage_con`/`lacatoni_sage`. Falta pôr a cadeia no `.env`, instalar o extra `[sage]` e correr `python -m lacatoni_ops.sage --dry-run` ([runbook](runbooks/PE-009-PE-010-PE-011-sage.md)). Depois, escolher a máquina e ligar o agendamento de 15 min (PE-122, [DEPLOY.md](DEPLOY.md) 2.1). |
 | Q1: **empresa de testes** do Sage 100c (e licença da API COM) | Diogo (sem TI: como obter?) | PE-010, PE-004, PE-005, PE-012 e toda a F2 | Único blocker grande que resta do lado do Sage. Há de ser o Diogo a montá-la: cópia da base para uma instância separada e licença/chaves para a API COM, provavelmente através do revendedor Sage (confirmar a versão exata do 100c e se a licença cobre a `ApiGestao`). Sem isto não há teste de escrita COM (P13). |
 | Consentimento do administrador M365 e caixa de teste | Admin M365 | PE-003, PE-112, adaptadores reais do PE-117 e do PE-301, login SSO (ADR-0001) | Pedir hoje o consentimento para permissões de aplicação limitadas a caixas. Responder também à P8 (n.º e tipo de caixas). |
 | Q12: onde estão `arquitetura-producao-lacatoni.md` e o módulo de produção | Diogo | Confirmação do stack, PE-210, numeração dos ADR | Assumido: Python 3.11, FastAPI, Postgres. A app de produção atual é um protótipo JS com Supabase. Confirmar ou mudar o stack. |
@@ -62,7 +62,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | :--- | :--- |
 | Enviar versão com artigo novo **só** por `design.enviar_versao_com_maquetes` | A regra "sem maquete vigente não se envia" vive em `design` (comercial não pode importar design). `comercial.enviar_versao` continua a aceitar o envio direto: a UI (PE-107) e o PE-112 têm de usar a função de design para versões com artigos novos. Para impedir o desvio na base de dados seria preciso um trigger em `proposta_versao` a ler `versao_maquete`; não feito para não acoplar os esquemas — decidir. |
 | Fact `sem_maquete` | Só entra por `design.estado_proposta(...)`; `comercial.estado_proposta_db` continua a ignorá-lo se chamado diretamente. |
-| Tarefa de Design | Cancelar e trocar o artigo estão feitos. Falta: avisar o Design de um cancelamento, e cancelar a proposta não cancela as tarefas dela (ficam na fila do Design). Anexos do briefing guardam só o hash: a ligação ao armazém (PE-111) fica ao chamador. Município (feriado) por configurar também afeta `tempo_em_design`. |
+| Tarefa de Design | Cancelar e trocar o artigo estão feitos. Cancelar a proposta cancela as tarefas dela e o Design é avisado. Anexos do briefing guardam só o hash: a ligação ao armazém (PE-111) fica ao chamador. Município (feriado) por configurar também afeta `tempo_em_design`. |
 | PE-118: fonte dos KPIs | As queries usam os factos imutáveis (versões enviadas/decididas, SKUs, evento `resposta_registada`), não só a tabela `evento`: os instantes `versao_enviada`/`versao_decidida` estão nas próprias versões. A tabela `evento` imutável e a emissão na mesma transação já existiam (PE-103/104). |
 | KPIs ainda sem query | KN1, KN5, KN6 (leitura diária do Sage com a conta só de leitura), KN3, KS1–KS7 (Bridge/Sage, PE-2xx), KI1, KI2, KI4, KI5, KI6, KI9 (golden set e LLM real, F3), KP1/KP2 (restauro, PE-212). KP3 sai do CI. KP4 tem a query `kp4_transicoes_sem_autor` mas não a execução diária agendada. A página lista-os em "Ainda por medir". |
 | KN2 | Mede só "aprovação → último SKU validado". O alvo "sem guardrail: p95 ≤ 1 min de relógio" não está separado (usa horas úteis para tudo); falta o corte por guardrail ligada/desligada. KN7 mede do `criada_em` da proposta (não do "primeiro pedido" no email, que só existirá com ingestão). KN8 parte do registo da resposta, não do instante do email. |
@@ -74,7 +74,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | :--- | :--- |
 | Adaptador real do Graph (`CanalCliente`) e do email interno (`CanalInterno`) | Depende do consentimento M365 / registo da app (ADR-0001). Só existe o adaptador falso. O teste de contrato `tests/unit/test_canais_contrato.py` corre contra uma lista de adaptadores: acrescentar o real a `ADAPTADORES_*` (a correr só com credenciais). O `delta_cursor` fica no adaptador; a porta só vê um cursor opaco. |
 | Envio ao cliente e adaptador de email interno | O envio real (PE-112) e o adaptador de email do `CanalInterno` estão por escrever. A ingestão usa a porta `FonteCorreio`; `CanalCliente.receber` ficou sem uso (decidir se se retira quando houver Graph). |
-| Eventos `maquete_pedida`, `maquete_entregue`, `excecao_sage` | A projeção já os mapeia, mas ainda ninguém os emite (PE-110, PE-201). `skus_gerados` já é emitido (PE-114). |
+| Evento `excecao_sage` | A projeção já o mapeia, mas ainda ninguém o emite (PE-201). |
 | Destinatários | Papel (design, validador_sku) ou dono da proposta; a resolução de papel → endereços fica no adaptador. |
 
 ### 3.000000000 PE-117, PE-118, PE-301 a PE-304, PE-311 a PE-315, PE-501 (lote com caixa falsa)
@@ -104,7 +104,7 @@ Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso
 | PE-306 · isolamento | O processo do PDF corre sem credenciais no ambiente e com limites; o isolamento de utilizador e de rede é do deploy. |
 | PE-306 · texto invisível | Filtra branco, < 3 pt e fora da página. Texto branco sobre fundo escuro perde-se; o modo de render invisível não é detetado. |
 | PE-307 · adaptador real | Só existe o falso: depende da Q13. O teste de contrato dos dois adaptadores fica por fazer. |
-| PE-307 · pseudonimização | Só substitui nomes conhecidos, emails, IBAN, telefones e NIF. **Nomes desconhecidos em texto livre seguem em claro: resolver antes do shadow (PE-313).** |
+| PE-307 · pseudonimização | Os nomes escritos em texto livre são escondidos por uma **heurística** (lista de nomes próprios, maiúsculas e "nome:"). Um nome raro em minúsculas, ou que seja também uma palavra corrente, ainda segue em claro; palavras correntes desconhecidas podem ser escondidas. Medir as duas taxas no golden set (PE-002b) antes do shadow (PE-313). |
 | PE-307 / 308 · uso | O worker **não** chama o LLM: `interpretar_ingerida` existe mas não está ligada a nenhum ciclo (Q13). |
 
 ### 3.0000000 PE-108 / PE-123 / PE-125 / PE-126 / PE-127
@@ -118,7 +118,8 @@ Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso
 | PE-123 · produção | A consequência de `malha.processo_padrao` para o módulo de produção continua sem ticket até a Q12 ser respondida; por isso o PE-123 fica **parcial**. Alterar o processo de uma malha muda a sugestão também para SKUs existentes (a produção lê o valor ao vivo): a auditoria guarda o valor anterior. Falta um filtro por "valor usado" na interface. |
 | PE-125 · infraestrutura | Faltam os servidores de staging e produção, as chaves SSH/ambientes do GitHub e o **rollback ensaiado** (o `deploy.sh` faz rollback para a imagem anterior, mas só foi testado em sintaxe). O workflow `cd.yml` termina em passos por configurar. |
 | PE-125 · migrações | Ensaiar cada migração numa cópia da base antes de produção (procedimento no runbook; ainda não automatizado). |
-| PE-126 · plantão | Sonda de uptime externa, regras de alerta e canal de plantão (PE-214) são configuração fora do código. Os alertas só existem em `/api/alertas` e `/metrics`; nada envia notificações sozinho. |
+| PE-126 · plantão | Sonda de uptime externa, regras de alerta e canal de plantão (PE-214) são configuração fora do código. Os alertas chegam à administração como avisos na app, entregues pelo worker: com o worker parado ninguém é avisado, e não há email. |
+| PE-122 · agendamento | `scripts/sage/agendar.ps1` está por correr: falta escolher a máquina. Só foi experimentado com um Python falso e `-WhatIf`, nunca contra o Sage real. |
 | PE-126 · ingestão | O alerta `erro_de_ingestao` existe; só se prova em produção com a fonte real. |
 | PE-127 · cofre | A app lê ficheiros montados (`*_FILE`); falta escolher e montar o cofre real (Key Vault na UE com rotação e auditoria). A rotação de um segredo sem downtime está testada para o `LACATONI_STORAGE_SECRET`; os restantes segredos futuros (Graph, SSO) devem seguir o mesmo padrão. |
 | PE-126 · traces | Só existe `X-Request-ID` (e vai nos logs); não há traces distribuídos (OpenTelemetry). Entra com a Bridge/ingestão. |

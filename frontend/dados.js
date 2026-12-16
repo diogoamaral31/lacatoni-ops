@@ -2,7 +2,7 @@
 // estado: feito | parcial | pendente | bloqueado
 window.ESTADO = {
   atualizado: "2026-12-16",
-  testes: 903, cobertura: 92, migracoes: 15,
+  testes: 1016, cobertura: 92, migracoes: 19,
   tickets: [
     // S1
     ["S1 · Fundações", "PE-001", "Medir baselines dos KPIs no pico", "bloqueado", "Precisa da leitura do Sage e do pico (dez–jan)."],
@@ -28,7 +28,7 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-107", "Editor de proposta", "parcial", "Grelha cor × tamanho, edição de linhas, diff e edição simultânea feitos; falta medir 10 linhas em ≤ 5 min com 2 comerciais."],
     ["F1 · Propostas", "PE-108", "Pipeline comercial", "feito", "Pipeline com estado, espera, horas úteis, limiares e filtros; nº de pedidos à base constante com 2 000 propostas. Estados erro Sage e em produção só aparecem com a Bridge (PE-201)."],
     ["F1 · Propostas", "PE-109", "Pesquisa e pedido de artigo novo", "feito", "Pesquisa registada, pedido com motivo."],
-    ["F1 · Propostas", "PE-110", "Tarefas de Design e maquetes", "feito", "Maquetes imutáveis, C10, tempo em design, cancelar e trocar o artigo."],
+    ["F1 · Propostas", "PE-110", "Tarefas de Design e maquetes", "feito", "Maquetes imutáveis, C10, tempo em design, cancelar e trocar o artigo; cancelar a proposta avisa o Design."],
     ["F1 · Propostas", "PE-111", "Object storage", "feito", "Hash, tipo, limites, URLs temporários."],
     ["F1 · Propostas", "PE-112", "PDF da versão e envio", "parcial", "PDF, pré-visualização, envio idempotente; falta o adaptador Graph."],
     ["F1 · Propostas", "PE-113", "Registo da resposta do cliente", "feito", "C01, C02, C03; nunca aprovação parcial."],
@@ -40,11 +40,11 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-119", "Calendário útil", "feito", "Feriados, fim de semana, hora de Lisboa."],
     ["F1 · Propostas", "PE-120", "Exportação Excel para o Sage", "bloqueado", "Depende do PE-005."],
     ["F1 · Propostas", "PE-121", "Piloto F1", "pendente", "Depois da interface."],
-    ["F1 · Propostas", "PE-122", "Sincronização de artigos e clientes", "feito", "Leitura read-only; atraso ≤ 15 min."],
+    ["F1 · Propostas", "PE-122", "Sincronização de artigos e clientes", "parcial", "Leitura, agendamento de 15 min e alerta de atraso prontos; falta a primeira leitura real e ligar numa máquina."],
     ["F1 · Propostas", "PE-123", "Manutenção de catálogos", "parcial", "Moldes, malhas, cores, tamanhos e prefixos: criar, editar, desativar, auditado. Falta a manutenção de catálogos de produção (depende da Q12)."],
     ["F1 · Propostas", "PE-124", "Adoção e formação", "pendente", "Depende da interface."],
     ["F1 · Propostas", "PE-125", "Ambientes e entrega contínua", "parcial", "Imagem, CD, guardas de migração e de pico, rollback no script; faltam servidores e ensaio."],
-    ["F1 · Propostas", "PE-126", "Observabilidade e alertas", "parcial", "Logs sem PII, /healthz, /readyz, /metrics e alertas; faltam uptime externo, regras e plantão."],
+    ["F1 · Propostas", "PE-126", "Observabilidade e alertas", "parcial", "Logs sem PII, /healthz, /readyz, /metrics e alertas com avisos na app; faltam uptime externo, traces e plantão."],
     ["F1 · Propostas", "PE-127", "Segredos e cofre", "parcial", "Segredos por ficheiro, rotação sem downtime, produção recusa dev; falta o cofre real."],
     // F2..F5 agrupados
     ["F1 · Propostas", "PE-212", "Backup e restauro", "parcial", "PITR, scripts, runbook e ensaio numa base vazia; falta produção e restauro por outra pessoa."],
@@ -55,7 +55,7 @@ window.ESTADO = {
     ["F3 · LLM em shadow", "PE-304", "Pré-filtro por regras", "parcial", "Newsletters e respostas automáticas; falta provar no golden set."],
     ["F3 · LLM em shadow", "PE-305", "Extrator CSV", "parcial", "Extrator, mapeamento e ecrã de importação; falta o golden set."],
     ["F3 · LLM em shadow", "PE-306", "Extrator PDF", "feito", "Texto e tabelas em processo à parte, só texto visível."],
-    ["F3 · LLM em shadow", "PE-307", "Porta InterpretadorMensagens", "parcial", "Contrato, pseudonimização e adaptador falso; o real depende da Q13."],
+    ["F3 · LLM em shadow", "PE-307", "Porta InterpretadorMensagens", "parcial", "Contrato, pseudonimização (nomes em texto livre por heurística) e adaptador falso; o real depende da Q13."],
     ["F3 · LLM em shadow", "PE-308", "Validação determinística", "feito", "Catálogos, quantidades, total, SKU existente e tamanho no molde."],
     ["F3 · LLM em shadow", "PE-309", "Avaliação automática", "parcial", "Comando pronto, sobre respostas gravadas; falta o adaptador real e o golden set."],
     ["F3 · LLM em shadow", "PE-310", "Modo shadow", "bloqueado", "Golden set e RGPD."],
