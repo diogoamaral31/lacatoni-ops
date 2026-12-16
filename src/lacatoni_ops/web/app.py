@@ -53,7 +53,7 @@ from lacatoni_ops.platform.storage import (
     cabecalhos_descarga,
 )
 
-from . import correio
+from . import admin, correio
 from .comum import Conn, User
 from .comum import proposta_ou_404 as _proposta_ou_404
 from .comum import url_da_base as _url
@@ -763,6 +763,7 @@ def criar_app() -> FastAPI:
                   openapi_url=None if producao else "/api/openapi.json")
     app.include_router(router)
     app.include_router(correio.router)
+    app.include_router(admin.router)
     configurar_logging()
 
     @app.middleware("http")

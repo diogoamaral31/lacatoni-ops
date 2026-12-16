@@ -63,7 +63,7 @@ async function arrancar() {
   CAT = await api("/catalogos");
   const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/triagem", "Triagem", () => pode("editar_proposta")], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
     ["#/design", "Design", () => pode("gerir_tarefa_design") || pode("editar_proposta")], ["#/skus", "SKUs a validar", () => pode("validar_sku")],
-    ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/kpis", "KPIs", () => true], ["#/notificacoes", "Notificações", () => true]];
+    ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/utilizadores", "Utilizadores", () => pode("gerir_utilizadores")], ["#/kpis", "KPIs", () => true], ["#/notificacoes", "Notificações", () => true]];
   $("#nav").innerHTML = nav.filter(n => n[2]()).map(n => `<a href="${n[0]}" data-h="${n[0]}">${n[1]}</a>`).join("");
   $("#me").innerHTML = `<b>${esc(ME.nome)}</b><small>${esc(ME.papeis.join(", "))}</small><a href="#" id="sair" class="small">Terminar sessão</a>`;
   $("#sair").onclick = e => { e.preventDefault(); localStorage.removeItem("uid"); location.hash = ""; location.reload(); };
@@ -75,7 +75,7 @@ window.addEventListener("hashchange", () => { if (ME && ME.nome) rota(); });
 const rotas = [[/^#\/propostas\/(\d+)$/, p => proposta(+p[1])], [/^#\/propostas$/, () => listaPropostas()], [/^#\/artigos$/, () => artigos()],
   [/^#\/design$/, () => design()], [/^#\/skus$/, () => skus()], [/^#\/precos$/, () => precos()], [/^#\/kpis$/, () => kpis()],
   [/^#\/notificacoes$/, () => notificacoes()], [/^#\/pipeline$/, () => pipeline()], [/^#\/catalogos$/, () => catalogosAdmin()],
-  [/^#\/alertas$/, () => alertasPagina()], [/^#\/triagem$/, () => triagem()]];
+  [/^#\/alertas$/, () => alertasPagina()], [/^#\/utilizadores$/, () => utilizadores()], [/^#\/triagem$/, () => triagem()]];
 async function rota() {
   clearInterval(POLL);
   const h = location.hash || "#/propostas";
@@ -432,4 +432,29 @@ async function alertasPagina() {
   const as = await api("/alertas");
   $("#main").innerHTML = `<h1>Alertas</h1><p class="sub">Fila parada, credenciais a expirar, erros, notificações falhadas ou paradas, caixas por ler e orçamento do LLM. O mesmo estado está em /metrics (lacatoni_alertas_ativos).</p>
     <div class="card">${as.length ? as.map(a => `<div style="margin-bottom:8px"><span class="pill ${a.gravidade === "critico" ? "bad" : "warn"}">${a.gravidade === "critico" ? "Crítico" : "Aviso"}</span> ${esc(a.mensagem)}</div>`).join("") : '<div class="empty">Tudo normal.</div>'}</div>`;
+}
+
+// ------------------------------------------------------------ utilizadores
+const PAPEIS = [["comercial", "Comercial"], ["design", "Design"], ["validador_sku", "Validador de SKU"], ["planeamento", "Planeamento"], ["administracao", "Administração"]];
+async function utilizadores() {
+  const us = await api("/utilizadores"), nomePapel = Object.fromEntries(PAPEIS);
+  $("#main").innerHTML = `<div class="top"><div><h1>Utilizadores</h1><p class="sub">Quem entra na app e o que pode fazer. Ninguém se apaga: desativa-se.</p></div><button class="btn p" id="novo">+ Novo utilizador</button></div>
+    <div class="card"><table><tr><th>Nome</th><th>Email</th><th>Papéis</th><th></th></tr>
+    ${us.map(u => `<tr style="${u.ativo ? "" : "opacity:.5"}"><td>${esc(u.nome)}</td><td class="mono small">${esc(u.email)}</td><td>${u.papeis.map(p => `<span class="pill mut">${esc(nomePapel[p] || p)}</span>`).join(" ") || '<span class="mut">sem papel</span>'}</td>
+      <td class="num nowrap"><button class="btn s" data-eu="${u.id}">Editar</button>${u.id === +ME.id ? "" : ` <button class="btn s ${u.ativo ? "d" : ""}" data-au="${u.id}">${u.ativo ? "Desativar" : "Reativar"}</button>`}</td></tr>`).join("")}</table></div>`;
+  const form = u => modal(`<h2>${u ? "Editar utilizador" : "Novo utilizador"}</h2>
+    <div class="f"><label>Nome</label><input id="un" value="${u ? esc(u.nome) : ""}" maxlength="120"></div>
+    <div class="f"><label>Email (o da conta Microsoft)</label><input id="ue" type="email" value="${u ? esc(u.email) : ""}" ${u ? "disabled" : ""}></div>
+    <div class="f"><label>Papéis</label>${PAPEIS.map(([k, n]) => `<label class="row"><input type="checkbox" class="up" value="${k}" style="width:auto" ${u && u.papeis.includes(k) ? "checked" : ""}> ${n}</label>`).join("")}</div>
+    <div class="row"><button class="btn p" id="ok">Gravar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`,
+  m => { $("#ok", m).onclick = () => agir(async () => {
+    const body = {nome: $("#un", m).value, papeis: $$(".up", m).filter(c => c.checked).map(c => c.value)};
+    if (u) await api(`/utilizadores/${u.id}`, {method: "PATCH", body});
+    else await api("/utilizadores", {method: "POST", body: {...body, email: $("#ue", m).value}});
+    fechar(); utilizadores(); }, "Gravado"); });
+  $("#novo").onclick = () => form(null);
+  $$("[data-eu]").forEach(b => { b.onclick = () => form(us.find(u => u.id === +b.dataset.eu)); });
+  $$("[data-au]").forEach(b => { b.onclick = () => agir(async () => {
+    const u = us.find(x => x.id === +b.dataset.au);
+    await api(`/utilizadores/${u.id}`, {method: "PATCH", body: {ativo: !u.ativo}}); utilizadores(); }, "Atualizado"); });
 }
