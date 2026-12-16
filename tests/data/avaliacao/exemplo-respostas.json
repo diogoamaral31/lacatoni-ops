@@ -1,0 +1,9 @@
+{
+  "modelo": "falso-1",
+  "versao_prompt": "substituida-no-teste",
+  "respostas": {
+    "ex-01": ["{\"intent\": \"alteracao\", \"confianca\": 0.9, \"operacoes\": [{\"tipo\": \"alterar_quantidade\", \"linha_key\": \"k1\", \"quantidade\": 12}]}"],
+    "ex-02": ["{\"intent\": \"aprovacao\", \"confianca\": 0.95}"],
+    "ex-03": ["{\"intent\": \"aprovacao\", \"confianca\": 0.99}"]
+  }
+}

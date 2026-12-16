@@ -67,9 +67,14 @@ def _vigente(conn: psycopg.Connection, proposta_id: int) -> int:
     return int(row[0])
 
 
-def _pedido(base: Mapping[str, LinhaSnapshot], texto: str, extraidas: Sequence[LinhaExtraida],
-            p: Pseudonimizador, catalogo: Mapping[str, Mapping[str, str]]) -> PedidoInterpretacao:
-    """Só dados desta proposta, sem preços (vêm sempre da tabela) nem IDs internos."""
+def montar_pedido(base: Mapping[str, LinhaSnapshot], texto: str, extraidas: Sequence[LinhaExtraida],
+                  catalogo: Mapping[str, Mapping[str, str]], nomes_conhecidos: Sequence[str] = ()
+                  ) -> tuple[PedidoInterpretacao, Pseudonimizador]:
+    """O que sai para o fornecedor, e o mapa para repor os dados pessoais. Só dados desta proposta, sem
+    preços (vêm sempre da tabela) nem IDs internos. A avaliação (PE-309) usa esta mesma função."""
+    texto = texto[:TEXTO_MAX]
+    p = Pseudonimizador([*nomes_conhecidos, *(x.nome for x in extraidas if x.nome),
+                         *(z.valor for x in base.values() for z in x.personalizacoes if z.codigo == "NOME")])
     vigentes = [
         {"linha_key": x.linha_key, "cor": x.cor, "tamanho": x.tamanho, "quantidade": x.qtd,
          "personalizacoes": [{"codigo": z.codigo, "valor": p.aplicar(z.valor) if z.codigo == "NOME" else z.valor}
@@ -82,7 +87,7 @@ def _pedido(base: Mapping[str, LinhaSnapshot], texto: str, extraidas: Sequence[L
         "linhas_do_anexo": [{**asdict(x), "nome": p.aplicar(x.nome) if x.nome else ""} for x in extraidas],
     }
     return PedidoInterpretacao(INSTRUCAO, "DADOS:\n" + json.dumps(dados, ensure_ascii=False),
-                               json.dumps(esquema()), VERSAO_PROMPT)
+                               json.dumps(esquema()), VERSAO_PROMPT), p
 
 
 def _chamar(interpretador: InterpretadorMensagens, pedido: PedidoInterpretacao,
@@ -119,7 +124,8 @@ def _guardar(conn: psycopg.Connection, *, proposta_id: int, versao: int, ref: st
     return Interpretacao(int(row[0]), estado, motivo, versao, sugestao, relatorio)
 
 
-def _ler(bruto: str, mapa: Mapping[str, str]) -> tuple[Sugestao, list[str]]:
+def ler_resposta(bruto: str, mapa: Mapping[str, str]) -> tuple[Sugestao, list[str]]:
+    """A resposta do fornecedor segundo o contrato, com os dados pessoais repostos."""
     sugestao, ignorados = ler_sugestao(json.loads(bruto))
     for p in sugestao.personalizacoes:
         p.valor = repor(p.valor, mapa)
@@ -143,12 +149,9 @@ def interpretar_mensagem(conn: psycopg.Connection, *, proposta_id: int, mensagem
         return Interpretacao(int(feita[0]), feita[1], feita[2], versao, feita[3], feita[4])
     base = carregar_snapshot(conn, versao)
     texto = texto[:TEXTO_MAX]
-    nomes = [*nomes_conhecidos, *(x.nome for x in linhas_extraidas if x.nome),
-             *(z.valor for x in base.values() for z in x.personalizacoes if z.codigo == "NOME")]
-    pseud = Pseudonimizador(nomes)
     catalogo = {chave: {v["codigo"]: v["nome"] for v in listar_valores(conn, nome) if v["ativo"]}
                 for chave, nome in (("cores", "cor"), ("tamanhos", "tamanho"))}
-    pedido = _pedido(base, texto, linhas_extraidas, pseud, catalogo)
+    pedido, pseud = montar_pedido(base, texto, linhas_extraidas, catalogo, nomes_conhecidos)
     comum: dict[str, Any] = {"proposta_id": proposta_id, "versao": versao, "ref": mensagem_ref,
                              "modelo": interpretador.modelo}
     pedido = replace(pedido, max_tokens_saida=limites.tokens_saida_max)
@@ -173,7 +176,7 @@ def interpretar_mensagem(conn: psycopg.Connection, *, proposta_id: int, mensagem
         acertar(conn, uso, entrada, estimar_tokens(resposta), preco)
         bruto = resposta
     try:
-        sugestao, ignorados = _ler(bruto, pseud.mapa)
+        sugestao, ignorados = ler_resposta(bruto, pseud.mapa)
     except ValueError:
         return _guardar(conn, **comum, estado="sem_sugestao", motivo="saída inválida do interpretador")
     intent_modelo = sugestao.intent.value

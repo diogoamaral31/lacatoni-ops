@@ -233,3 +233,5 @@ var/
 deploy/.imagem-atual
 # pasta lixo criada por um caminho Windows mal escapado ("C" + U+F03A)
 C/
+# conjunto rotulado da avaliação do LLM: tem dados pessoais
+golden/

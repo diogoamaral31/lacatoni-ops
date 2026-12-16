@@ -31,6 +31,15 @@ def wilson(sucessos: int, n: int, z: float = Z95_UNILATERAL) -> tuple[float, flo
     return max(0.0, centro - margem), min(1.0, centro + margem)
 
 
+def mcnemar(b: int, c: int) -> float:
+    """p bilateral exato de McNemar para pares discordantes (b num sentido, c no outro)."""
+    n = b + c
+    if n == 0:
+        return 1.0
+    cauda = sum(math.comb(n, i) for i in range(min(b, c) + 1))
+    return min(1.0, 2 * cauda / 2 ** n)
+
+
 def n_minimo_zero_erros(limite: float) -> int:
     """Regra dos três: n para provar, com 95 %, uma taxa de erro ≤ `limite` com 0 erros (≈ 3/limite)."""
     if not 0 < limite < 1:

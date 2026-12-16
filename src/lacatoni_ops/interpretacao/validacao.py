@@ -42,6 +42,7 @@ class Relatorio:
     problemas: tuple[str, ...]
     avisos: tuple[str, ...]
     operacoes_aplicaveis: tuple[OperacaoSugerida, ...]
+    linhas: Mapping[str, LinhaSnapshot] = field(default_factory=dict)   # como ficariam (não se grava)
 
     @property
     def aplicavel(self) -> bool:
@@ -202,4 +203,4 @@ def validar(sugestao: Sugestao, base: Mapping[str, LinhaSnapshot], *, texto_font
         aplicaveis.append(op)
         _aplicar(op, key, estado)
     problemas = _personalizar(sugestao, estado, fonte) + _total(sugestao, estado, texto_fonte, numeros)
-    return Relatorio(tuple(resultados), tuple(problemas), tuple(avisos), tuple(aplicaveis))
+    return Relatorio(tuple(resultados), tuple(problemas), tuple(avisos), tuple(aplicaveis), estado.linhas)
