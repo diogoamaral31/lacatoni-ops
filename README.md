@@ -8,6 +8,7 @@ Arquitetura: [docs/ARQUITETURA-PRE-ENCOMENDA.md](docs/ARQUITETURA-PRE-ENCOMENDA.
 ```bash
 docker compose up -d db                      # Postgres em localhost:5433
 docker compose --profile tests run --rm tests  # ruff + mypy + pytest (como no CI)
+docker compose --profile e2e run --rm e2e      # a interface no Chromium (não ao mesmo tempo que os testes: mesma base)
 ```
 
 Os testes correm em contentor porque, em algumas máquinas Windows, a política de controlo de

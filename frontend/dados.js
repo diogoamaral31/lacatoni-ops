@@ -12,8 +12,8 @@ window.ESTADO = {
     ["S1 · Fundações", "PE-004", "Spike API COM do Sage 100c", "bloqueado", "Empresa de testes do Sage."],
     ["S1 · Fundações", "PE-005", "Spike importação Excel (fallback)", "bloqueado", "Empresa de testes do Sage."],
     ["S1 · Fundações", "PE-006", "Engenharia reversa dos SKUs", "parcial", "Decomposição e classificação feitas; falta confirmar o XX com o Sage real."],
-    ["S1 · Fundações", "PE-007", "Fundação do repositório", "feito", "Módulos, CI, migrações, fila, flags, testes de arquitetura."],
-    ["S1 · Fundações", "PE-008", "Autenticação, papéis e auditoria", "parcial", "Papéis, autorização e auditoria feitos; falta o login SSO."],
+    ["S1 · Fundações", "PE-007", "Fundação do repositório", "feito", "Módulos, CI, migrações, fila, flags, testes de arquitetura e da interface (Chromium)."],
+    ["S1 · Fundações", "PE-008", "Autenticação, papéis e auditoria", "parcial", "Login Microsoft (testado com fornecedor falso) e gestão de utilizadores feitos; falta o tenant real."],
     ["S1 · Fundações", "PE-009", "Conta Sage só de leitura", "feito", "Decidido não criar conta: liga-se como o sage_con e o lacatoni_sage (SAGE_CONN_STR)."],
     ["S1 · Fundações", "PE-010", "Ambiente de testes do Sage", "bloqueado", "Precisa da empresa de testes."],
     ["S1 · Fundações", "PE-011", "Inventário e rotação do sa", "bloqueado", "Só depois do pico."],
@@ -23,12 +23,12 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-102", "Catálogos de codificação", "feito", "Prefixo, molde, malha, cor, tamanho."],
     ["F1 · Propostas", "PE-103", "Modelo de proposta e versões", "feito", "Versões imutáveis, linhas, personalizações."],
     ["F1 · Propostas", "PE-104", "Máquina de estados", "feito", "Estado da proposta derivado; cobertura 100 %."],
-    ["F1 · Propostas", "PE-105", "Diff entre versões", "feito", "Motor, propriedade e visualização no editor."],
+    ["F1 · Propostas", "PE-105", "Diff entre versões", "feito", "Motor, propriedade e visualização no editor, com a maquete."],
     ["F1 · Propostas", "PE-106", "Tabela de preços", "feito", "Importação tudo-ou-nada, vigências, teto de edição."],
     ["F1 · Propostas", "PE-107", "Editor de proposta", "parcial", "Grelha cor × tamanho, edição de linhas, diff e edição simultânea feitos; falta medir 10 linhas em ≤ 5 min com 2 comerciais."],
     ["F1 · Propostas", "PE-108", "Pipeline comercial", "feito", "Pipeline com estado, espera, horas úteis, limiares e filtros; nº de pedidos à base constante com 2 000 propostas. Estados erro Sage e em produção só aparecem com a Bridge (PE-201)."],
     ["F1 · Propostas", "PE-109", "Pesquisa e pedido de artigo novo", "feito", "Pesquisa registada, pedido com motivo."],
-    ["F1 · Propostas", "PE-110", "Tarefas de Design e maquetes", "feito", "Maquetes imutáveis, C10, tempo em design."],
+    ["F1 · Propostas", "PE-110", "Tarefas de Design e maquetes", "feito", "Maquetes imutáveis, C10, tempo em design, cancelar e trocar o artigo."],
     ["F1 · Propostas", "PE-111", "Object storage", "feito", "Hash, tipo, limites, URLs temporários."],
     ["F1 · Propostas", "PE-112", "PDF da versão e envio", "parcial", "PDF, pré-visualização, envio idempotente; falta o adaptador Graph."],
     ["F1 · Propostas", "PE-113", "Registo da resposta do cliente", "feito", "C01, C02, C03; nunca aprovação parcial."],
@@ -57,7 +57,8 @@ window.ESTADO = {
     ["F3 · LLM em shadow", "PE-306", "Extrator PDF", "feito", "Texto e tabelas em processo à parte, só texto visível."],
     ["F3 · LLM em shadow", "PE-307", "Porta InterpretadorMensagens", "parcial", "Contrato, pseudonimização e adaptador falso; o real depende da Q13."],
     ["F3 · LLM em shadow", "PE-308", "Validação determinística", "feito", "Catálogos, quantidades, total, SKU existente e tamanho no molde."],
-    ["F3 · LLM em shadow", "PE-309…310", "Avaliação e shadow", "bloqueado", "Golden set e RGPD."],
+    ["F3 · LLM em shadow", "PE-309", "Avaliação automática", "parcial", "Comando pronto, sobre respostas gravadas; falta o adaptador real e o golden set."],
+    ["F3 · LLM em shadow", "PE-310", "Modo shadow", "bloqueado", "Golden set e RGPD."],
     ["F3 · LLM em shadow", "PE-311", "Custos e retenção", "parcial", "Orçamentos, corte e retenção; modelo e batch dependem do fornecedor."],
     ["F3 · LLM em shadow", "PE-312", "Segurança contra instruções maliciosas", "feito", "Ataques sintéticos no corpo, PDF e CSV sem efeitos."],
     ["F3 · LLM em shadow", "PE-313", "Revisão RGPD (D16)", "bloqueado", "Q13: responsável pelo tratamento e fornecedor."],
@@ -97,6 +98,6 @@ window.ESTADO = {
     ["Consentimento M365 e caixa de teste", "Desbloqueia Graph (PE-003/117/112)"],
     ["Primeira leitura do Sage (--dry-run)", "SAGE_CONN_STR no .env e o extra [sage] instalado"],
     ["Responder à Q13 (RGPD e fornecedor do LLM)", "Sem isto o shadow não arranca; há um dossier pronto"],
-    ["Confirmar ADR-0001 (login SSO)", "Antes do primeiro endpoint web"]
+    ["Registar a aplicação no Microsoft 365", "Para o login com contas reais (docs/DEPLOY.md)"]
   ]
 };

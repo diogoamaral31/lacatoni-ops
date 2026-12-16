@@ -28,9 +28,6 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 
 | Item | Origem | Depende de | Nota |
 | :--- | :--- | :--- | :--- |
-| Esqueleto E2E com Playwright no CI | PE-007 | Primeira página web (PE-107) | |
-| Maquete na versão e no diff (`maquete_versao_id`) | PE-103/105 | PE-110 | O diff já compara o campo, mas a linha ainda não tem coluna: o loader devolve `None`. Falta a regra "versão com artigo novo não se envia sem maquete vigente" e o fact `sem_maquete` (hoje só vem de `FactosExternos`). |
-| Visualização do diff na interface | PE-105 | PE-107 (primeira UI) | Existe a estrutura `Diff` e `renderizar_texto`. |
 | Cancelar `sage_comando` PENDENTE ao cancelar a proposta ou numa alteração pós-aprovação (C04, C23) | PE-104 | PE-201 | `politica_comando_em_voo` já decide o que fazer; falta a tabela. Há um `TODO(PE-201)` em `cancelar_proposta`. |
 | Factos de integração reais: `skus_validados` (`sku.validado_por`), `erro_sage`, `registada` (leitura do Sage), `em_producao` (projeção da produção) | PE-104 | PE-115, PE-201, PE-207, módulo de produção (Q12) | Hoje entram por `FactosExternos`; por omissão "nada aconteceu". |
 | Cliente sem código Sage não avança para `a_registar_sage` (A7) | PE-104 | PE-101, PE-201 | O estado derivado ainda não olha para `cliente.codigo_sage`; o bloqueio previsto é no enfileiramento (PE-201). |
@@ -51,22 +48,21 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Item | Nota |
 | :--- | :--- |
 | Login | Microsoft (ADR-0001) quando `LACATONI_ENTRA_*` estiver definido; o de desenvolvimento (`X-Utilizador`, `LACATONI_DEV_LOGIN=1`) é recusado em produção. |
-| Editor | Falta grelha cor × tamanho, apagar/editar linhas, edição simultânea detetada (PE-107 pede-o), "desistir da alteração" (C04). Linha nova usa `linha_key` por timestamp. |
+| Editor | Falta "desistir da alteração" (C04). |
 | Enviar | Regista o envio com um Message-ID de desenvolvimento; o PDF e o email real são o PE-112. |
 | Gerar SKUs | `LACATONI_SAGE_VERIFICADO=1` por omissão (a verificação no Sage é do PE-201). |
 | Pesquisa de artigos | Cada pesquisa fica registada (é pré-condição do pedido de artigo novo): carregar em "Pesquisar" cria registo. O catálogo vem do Sage sincronizado; no seed há 4 artigos de exemplo. |
 | Maquetes | Upload em base64 por JSON (sem `python-multipart`); descarga sempre como anexo. Sem pré-visualização inline (por regra C21). |
-| Sem testes de browser | A API tem testes (`test_web_api.py`); o FE só foi verificado à mão. Falta o esqueleto Playwright do PE-007. |
-| Papéis | Só vê/edita o comercial dono; Design e validador veem todas. Falta UI para gerir utilizadores/papéis e catálogos (PE-123). |
+| Testes de browser | `tests/e2e/` (Chromium), no CI e com `docker compose --profile e2e run --rm e2e`. Cobrem a entrada (dev e Microsoft falso), o menu de cada papel, proposta e linha, maquete/troca/cancelamento, comparação entre versões e utilizadores. Ficam de fora: envio e resposta do cliente, SKUs, preços, catálogos, triagem (só se abre) e importação de CSV. |
+| Papéis | Só vê/edita o comercial dono; Design e validador veem todas. Gestão de utilizadores e catálogos na app. |
 
 ### 3.000 PE-110 (Design) e PE-118 (KPIs)
 
 | Item | Nota |
 | :--- | :--- |
 | Enviar versão com artigo novo **só** por `design.enviar_versao_com_maquetes` | A regra "sem maquete vigente não se envia" vive em `design` (comercial não pode importar design). `comercial.enviar_versao` continua a aceitar o envio direto: a UI (PE-107) e o PE-112 têm de usar a função de design para versões com artigos novos. Para impedir o desvio na base de dados seria preciso um trigger em `proposta_versao` a ler `versao_maquete`; não feito para não acoplar os esquemas — decidir. |
-| Maquete no diff | `versao_maquete` guarda a maquete fixada, mas o `LinhaSnapshot`/diff de `comercial` ainda não a vê (o loader devolve `None`). Precisa de um ponto de extensão em `comercial` que o módulo `design` preencha. |
 | Fact `sem_maquete` | Só entra por `design.estado_proposta(...)`; `comercial.estado_proposta_db` continua a ignorá-lo se chamado diretamente. |
-| Tarefa de Design | Falta cancelar tarefa, trocar o artigo, e a fila/vista do Design (UI). Anexos do briefing guardam só o hash: a ligação ao armazém (PE-111) fica ao chamador. Município (feriado) por configurar também afeta `tempo_em_design`. |
+| Tarefa de Design | Cancelar e trocar o artigo estão feitos. Falta: avisar o Design de um cancelamento, e cancelar a proposta não cancela as tarefas dela (ficam na fila do Design). Anexos do briefing guardam só o hash: a ligação ao armazém (PE-111) fica ao chamador. Município (feriado) por configurar também afeta `tempo_em_design`. |
 | PE-118: fonte dos KPIs | As queries usam os factos imutáveis (versões enviadas/decididas, SKUs, evento `resposta_registada`), não só a tabela `evento`: os instantes `versao_enviada`/`versao_decidida` estão nas próprias versões. A tabela `evento` imutável e a emissão na mesma transação já existiam (PE-103/104). |
 | KPIs ainda sem query | KN1, KN5, KN6 (leitura diária do Sage com a conta só de leitura), KN3, KS1–KS7 (Bridge/Sage, PE-2xx), KI1, KI2, KI4, KI5, KI6, KI9 (golden set e LLM real, F3), KP1/KP2 (restauro, PE-212). KP3 sai do CI. KP4 tem a query `kp4_transicoes_sem_autor` mas não a execução diária agendada. A página lista-os em "Ainda por medir". |
 | KN2 | Mede só "aprovação → último SKU validado". O alvo "sem guardrail: p95 ≤ 1 min de relógio" não está separado (usa horas úteis para tudo); falta o corte por guardrail ligada/desligada. KN7 mede do `criada_em` da proposta (não do "primeiro pedido" no email, que só existirá com ingestão). KN8 parte do registo da resposta, não do instante do email. |
@@ -94,8 +90,9 @@ Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso
 | PE-314 · recall do veto | A aprovação só passa com um vocabulário fechado: frases invulgares ("fechado, avancem com isso") lêem-se como dúvida. Alargar com os dados do shadow, olhando para a KI3R. |
 | PE-311 · preço e tokens | Preço do modelo é um valor de trabalho (0,50 / 2,00 € por milhão) e os tokens são estimados quando o adaptador não os devolve. "Modelo pequeno por omissão" e *batch* dependem do fornecedor (Q13). |
 | PE-117 · email interno | As notificações entregam-se dentro da app; quem preferir email fica por servir até haver adaptador. |
+| PE-309 · avaliação | O comando corre sobre respostas gravadas ([AVALIACAO-LLM.md](AVALIACAO-LLM.md)). Falta o adaptador real (Q13), o conjunto rotulado (PE-002b), o orçamento próprio da avaliação e agendar a repetição semanal do holdout. |
 | PE-116 no CSV | Um nome sem número de camisola continua a bloquear o envio (regra existente); a pré-visualização avisa. |
-| Interface | Triagem, importação de CSV, indicadores, avisos e tamanhos do molde foram verificados à mão no browser; não há testes automáticos de interface. |
+| Interface | Testes automáticos em `tests/e2e/`; a triagem só se abre e a importação de CSV não é exercitada. |
 
 ### 3.00000000 PE-212 / PE-305 a PE-308
 
@@ -138,7 +135,6 @@ Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso
 | Medição "10 linhas em ≤ 5 min" | Só com ≥ 2 comerciais reais; entra no piloto (PE-121). É o único critério do PE-107 que falta. |
 | Grelha com várias cores | Um pedido por cor; falha a meio deixa as cores anteriores gravadas (cada pedido é atómico, o conjunto não). |
 | Edição simultânea | Otimista por revisão (hash) + aviso a cada 8 s. Sem bloqueio pessimista nem merge: quem chega tarde recarrega. O preço (`/linhas/{id}/preco`) não exige revisão, mas altera-a, por isso a edição seguinte de outra pessoa é recusada. |
-| Browser | Sem testes automatizados de interface (Playwright só manual). |
 
 ### 3.00000 PE-112 (PDF e envio ao cliente)
 

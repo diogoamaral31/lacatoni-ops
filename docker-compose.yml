@@ -24,6 +24,21 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     command: >
       sh -c "pip install -q -e '.[dev]' && ruff check src tests && mypy && pytest -q --cov=lacatoni_ops --cov-branch --cov-fail-under=80 && coverage report --include='*/comercial/estados.py,*/comercial/diff.py' --fail-under=95"
+  e2e:
+    image: python:3.11-slim-bookworm
+    profiles: ["e2e"]
+    working_dir: /app
+    volumes: [".:/app"]
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      LACATONI_ENV: test
+      LACATONI_E2E: "1"
+      LACATONI_TEST_DATABASE_URL: postgresql://lacatoni:lacatoni_dev@db:5432/lacatoni_ops   # a mesma dos testes: um de cada vez
+      PIP_ROOT_USER_ACTION: ignore
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: >
+      sh -c "apt-get update -qq && apt-get install -y -qq libatomic1 >/dev/null && pip install -q -e '.[dev,e2e]' && playwright install --with-deps chromium && pytest tests/e2e -q"
   app:
     image: python:3.11-slim
     working_dir: /app
