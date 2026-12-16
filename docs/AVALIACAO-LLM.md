@@ -38,7 +38,7 @@ A separação entre desenvolvimento e holdout faz-se por conversa, cliente e mod
 ## Respostas gravadas
 
 ```json
-{"modelo": "nome-do-snapshot", "versao_prompt": "2026-12-16.1",
+{"modelo": "nome-do-snapshot", "versao_prompt": "2026-12-16.2",
  "respostas": {"id-do-caso": ["saída 1", "saída 2", "saída 3"]}}
 ```
 
@@ -65,6 +65,7 @@ Cada um sai por conjunto e formato, com n, intervalo a 95 %, limite unilateral e
 - A existência do artigo e o tamanho no molde não se verificam (precisam do catálogo).
 - O contrato do LLM não tem artigo em linhas novas, por isso KI2 não o compara nelas.
 - O orçamento da avaliação (separado do KI8) só se liga com o adaptador real.
+- A pseudonimização de nomes em texto livre é uma heurística: esconder a mais baixa a exatidão, e é aqui que se vê.
 
 ## Rotinas
 

@@ -74,7 +74,8 @@ def montar_pedido(base: Mapping[str, LinhaSnapshot], texto: str, extraidas: Sequ
     preços (vêm sempre da tabela) nem IDs internos. A avaliação (PE-309) usa esta mesma função."""
     texto = texto[:TEXTO_MAX]
     p = Pseudonimizador([*nomes_conhecidos, *(x.nome for x in extraidas if x.nome),
-                         *(z.valor for x in base.values() for z in x.personalizacoes if z.codigo == "NOME")])
+                         *(z.valor for x in base.values() for z in x.personalizacoes if z.codigo == "NOME")],
+                        mantem=[t for valores in catalogo.values() for par in valores.items() for t in par])
     vigentes = [
         {"linha_key": x.linha_key, "cor": x.cor, "tamanho": x.tamanho, "quantidade": x.qtd,
          "personalizacoes": [{"codigo": z.codigo, "valor": p.aplicar(z.valor) if z.codigo == "NOME" else z.valor}
@@ -84,7 +85,8 @@ def montar_pedido(base: Mapping[str, LinhaSnapshot], texto: str, extraidas: Sequ
         "catalogo": catalogo,           # código -> nome, para traduzir "azul" ou "M"
         "mensagem": p.aplicar(sem_assinatura(texto)),
         "linhas_vigentes": vigentes,
-        "linhas_do_anexo": [{**asdict(x), "nome": p.aplicar(x.nome) if x.nome else ""} for x in extraidas],
+        "linhas_do_anexo": [{**asdict(x), "nome": p.aplicar(x.nome) if x.nome else "",
+                             "artigo": p.aplicar(x.artigo)} for x in extraidas],
     }
     return PedidoInterpretacao(INSTRUCAO, "DADOS:\n" + json.dumps(dados, ensure_ascii=False),
                                json.dumps(esquema()), VERSAO_PROMPT), p

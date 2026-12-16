@@ -108,5 +108,5 @@ def test_pseudonymisation_hides_names_and_contacts_and_is_reversible() -> None:
     for segredo in ("Rui", "Silva", "Ana ", "rui@clube.pt", "912 345 678", "Maria", "Rua X"):
         assert segredo not in limpo
     assert repor("[[P1]] e [[P2]]", mapa) == "Rui Silva e Ana"
-    assert pseudonimizar("Anabela quer 2", ["Ana"])[0] == "Anabela quer 2"                 # só palavras inteiras
+    assert pseudonimizar("Anabela quer 2", ["Ana"])[0] == "[[P2]] quer 2"       # palavra inteira: não "[[P1]]bela"
     assert Personalizacao("NOME", repor("[[P1]]", mapa)).valor == "Rui Silva"
