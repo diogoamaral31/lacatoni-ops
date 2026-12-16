@@ -13,6 +13,7 @@ from .portas import CanalIndisponivel, CanalInterno, Notificacao
 MAPA = {
     "maquete_pedida": ("maquete_pedida", "design", "Maquete pedida"),
     "maquete_entregue": ("maquete_entregue", "comercial", "Maquete entregue"),
+    "maquete_cancelada": ("maquete_cancelada", "design", "Pedido de maquete cancelado"),
     "skus_gerados": ("skus_por_validar", "validador_sku", "SKUs por validar"),
     "excecao_sage": ("excecao_sage", "comercial", "Exceção no registo no Sage"),
 }

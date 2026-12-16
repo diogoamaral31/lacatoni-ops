@@ -16,6 +16,7 @@ from lacatoni_ops.comercial import (
     remover_linha,
     revisao_da_versao,
 )
+from lacatoni_ops.comunicacao import projetar_notificacoes
 from lacatoni_ops.platform.authz import Papel, Recusado
 from tests.helpers import novo_pedido_artigo, novo_utilizador
 from tests.integration.test_design import H1, H2, D
@@ -164,3 +165,29 @@ def test_cancel_swap_and_mockup_diff_over_http(api: TestClient, d: D, tmp_path: 
     assert r.status_code == 200
     assert api.get(f"/api/propostas/{d.pid}", headers=h(d.ana.id)).json()["tarefas"] == []
     assert v2 == det["versao"]
+
+
+# ------------------------------------------------------------------ cancelar a proposta
+def test_cancelling_the_proposal_cancels_its_design_requests_and_tells_design(d: D) -> None:
+    tid = d.tarefa()
+    des.cancelar_proposta(d.conn, proposta_id=d.pid, motivo="o clube desistiu", autor=d.ana)
+    assert d.conn.execute("SELECT estado, motivo_cancelamento FROM design_tarefa WHERE id = %s", (tid,)
+                          ).fetchone() == ("cancelada", "proposta cancelada: o clube desistiu")
+    projetar_notificacoes(d.conn)
+    assert d.conn.execute("SELECT destinatario_papel, assunto LIKE 'Pedido de maquete cancelado%%'"
+                          " FROM notificacao WHERE tipo = 'maquete_cancelada'").fetchall() == [("design", True)]
+    with pytest.raises(Conflito):
+        d.tarefa()                                       # não se pedem maquetes para uma proposta morta
+
+
+def test_cancelling_one_request_also_tells_design(d: D) -> None:
+    des.cancelar_tarefa(d.conn, tarefa_id=d.tarefa(), motivo="x", autor=d.ana)
+    projetar_notificacoes(d.conn)
+    assert d.conn.execute("SELECT count(*) FROM notificacao WHERE tipo = 'maquete_cancelada'").fetchone() == (1,)
+
+
+def test_cancelling_the_proposal_over_http_empties_the_design_queue(api: TestClient, d: D) -> None:
+    d.tarefa()
+    r = api.post(f"/api/propostas/{d.pid}/cancelar", headers=h(d.ana.id), json={"motivo": "desistiram"})
+    assert r.status_code == 200 and r.json()["estado"] == "cancelada"
+    assert api.get("/api/design/tarefas", headers=h(d.des.id)).json() == []

@@ -448,7 +448,7 @@ class Cancelar(BaseModel):
 @router.post("/propostas/{pid}/cancelar")
 def cancelar(pid: int, body: Cancelar, conn: Conn, u: User) -> dict[str, str]:
     _proposta_ou_404(conn, u, pid)
-    com.cancelar_proposta(conn, proposta_id=pid, motivo=body.motivo, autor=u)
+    des.cancelar_proposta(conn, proposta_id=pid, motivo=body.motivo, autor=u)
     return {"estado": des.estado_proposta(conn, pid).value}
 
 

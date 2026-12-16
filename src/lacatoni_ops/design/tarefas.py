@@ -24,6 +24,7 @@ from lacatoni_ops.comercial import (
     trocar_pedido_artigo,
     versao_anterior,
 )
+from lacatoni_ops.comercial import cancelar_proposta as cancelar_proposta_comercial
 from lacatoni_ops.comercial import estado_proposta as estado_de_factos
 from lacatoni_ops.platform.authz import Acao, Utilizador, exigir, exigir_dono
 from lacatoni_ops.platform.calendario import horas_uteis_entre
@@ -68,6 +69,10 @@ def criar_tarefa(conn: psycopg.Connection, *, proposta_id: int, pedido_artigo_id
         if not _HASH.fullmatch(a.hash):
             raise ValueError(f"hash de anexo inválido: {a.hash!r}")
     with conn.transaction():
+        morta = conn.execute("SELECT cancelada_em IS NOT NULL FROM proposta WHERE id = %s FOR UPDATE",
+                             (proposta_id,)).fetchone()
+        if morta and morta[0]:
+            raise Conflito("proposta cancelada")
         if conn.execute(
                 "SELECT 1 FROM proposta_linha l JOIN proposta_versao v ON v.id = l.versao_id"
                 " WHERE v.proposta_id = %s AND l.pedido_artigo_id = %s LIMIT 1",
@@ -155,6 +160,16 @@ def cancelar_tarefa(conn: psycopg.Connection, *, tarefa_id: int, motivo: str, au
                      " motivo_cancelamento = %s WHERE id = %s", (autor.id, motivo.strip(), tarefa_id))
         emitir_evento(conn, tipo="maquete_cancelada", chave=str(tarefa_id), proposta_id=pid,
                       autor=autor.id, dados={"tarefa_id": tarefa_id, "motivo": motivo.strip()})
+
+
+def cancelar_proposta(conn: psycopg.Connection, *, proposta_id: int, motivo: str, autor: Utilizador) -> None:
+    """Cancela a proposta e os pedidos de maquete dela (C23). Vive aqui porque `comercial` não pode
+    conhecer o Design: a app cancela sempre por este caminho."""
+    with conn.transaction():
+        cancelar_proposta_comercial(conn, proposta_id=proposta_id, motivo=motivo, autor=autor)
+        for (tid,) in conn.execute("SELECT id FROM design_tarefa WHERE proposta_id = %s AND estado <> 'cancelada'"
+                                   " ORDER BY id", (proposta_id,)).fetchall():
+            cancelar_tarefa(conn, tarefa_id=tid, motivo=f"proposta cancelada: {motivo.strip()}", autor=autor)
 
 
 def trocar_artigo(conn: psycopg.Connection, *, tarefa_id: int, pedido_artigo_id: int, revisao: str,
@@ -323,7 +338,7 @@ def tempo_em_design(conn: psycopg.Connection, tarefa_id: int, ate: datetime | No
     return total
 
 
-__all__ = ["cancelar_tarefa", "diff_para_decisao", "trocar_artigo", "Anexo", "MaqueteInfo", "MaquetePendente", "maquetes_vigentes", "atribuir_responsavel", "criar_tarefa",
+__all__ = ["cancelar_proposta", "cancelar_tarefa", "diff_para_decisao", "trocar_artigo", "Anexo", "MaqueteInfo", "MaquetePendente", "maquetes_vigentes", "atribuir_responsavel", "criar_tarefa",
            "entregar_maquete", "enviar_versao_com_maquetes", "estado_proposta", "maquete_vigente",
            "maquetes_da_versao", "pedir_alteracao_maquete", "sem_maquete", "tempo_em_design"]
 
