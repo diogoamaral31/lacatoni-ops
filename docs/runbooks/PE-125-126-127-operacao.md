@@ -21,3 +21,11 @@
 - **Rotação sem downtime** (exemplo, `LACATONI_STORAGE_SECRET`): 1) pôr o valor atual em `LACATONI_STORAGE_SECRET_ANTERIOR`; 2) pôr o novo em `LACATONI_STORAGE_SECRET`; 3) nada a reiniciar: a app lê os segredos a cada pedido (em produção, montar o ficheiro `storage_secret_anterior` do compose); 4) passados os 5 minutos de validade dos URLs, retirar o `_ANTERIOR`.
 - **Chave dos comandos para o Sage (D20):** não existe na app. A porta `AssinadorComandos` pede a assinatura ao cofre/KMS; sem KMS (`SemAssinador`) falha de forma explícita. Entra com o PE-201.
 - **Git:** o workflow `ci.yml` corre o gitleaks. Um segredo que tenha estado em Git considera-se comprometido: rodar e limpar o histórico.
+
+## 4. Worker (PE-117, PE-311)
+- **O que faz:** um ciclo a cada `LACATONI_WORKER_INTERVALO_S` (60 s; mínimo 5): entrega as notificações e apaga o que passou a retenção (MIME e anexos 2 anos; sugestões 90 dias, exceto golden set). **Ainda não ingere correio nem chama o LLM** (não há fonte real; Q13).
+- **Arranque:** serviço `worker` em `docker-compose.yml` e em `deploy/docker-compose.prod.yml` (mesma imagem e segredos da app); à mão, `python -m lacatoni_ops.worker`. Em produção recusa arrancar com a mesma configuração inválida que a app.
+- **Várias réplicas:** um lock na base deixa correr um ciclo de cada vez.
+- **Falhas:** cada passo é independente e fica no log (`passo do worker falhou`). A entrega repete com espera de 1, 2, 4 e 8 minutos e desiste à 5.ª tentativa; vigiar os alertas de notificações falhadas e de notificações por enviar há mais de 15 min em `/api/alertas`.
+- **Retenção:** o apagamento é irreversível; as cópias de segurança (PE-212) guardam os dados até expirarem.
+

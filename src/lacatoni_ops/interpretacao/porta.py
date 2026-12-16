@@ -30,23 +30,33 @@ class PedidoInterpretacao:
     dados: str                    # JSON delimitado, já pseudonimizado
     esquema: str
     versao_prompt: str
+    max_tokens_saida: int = 2000
+
+
+@dataclass(frozen=True)
+class RespostaFornecedor:
+    """Texto e consumo real. Um adaptador que só devolva texto tem o consumo estimado."""
+
+    texto: str
+    tokens_entrada: int
+    tokens_saida: int
 
 
 class InterpretadorMensagens(Protocol):
     modelo: str                   # snapshot fixo
 
-    def interpretar(self, pedido: PedidoInterpretacao) -> str: ...
+    def interpretar(self, pedido: PedidoInterpretacao) -> str | RespostaFornecedor: ...
 
 
 class InterpretadorFalso:
     """Devolve (ou levanta) as respostas por ordem; repete a última."""
 
-    def __init__(self, *respostas: str | Exception, modelo: str = "falso-1") -> None:
+    def __init__(self, *respostas: str | RespostaFornecedor | Exception, modelo: str = "falso-1") -> None:
         self.modelo = modelo
         self.pedidos: list[PedidoInterpretacao] = []
         self._respostas = respostas
 
-    def interpretar(self, pedido: PedidoInterpretacao) -> str:
+    def interpretar(self, pedido: PedidoInterpretacao) -> str | RespostaFornecedor:
         r = self._respostas[min(len(self.pedidos), len(self._respostas) - 1)]
         self.pedidos.append(pedido)
         if isinstance(r, Exception):

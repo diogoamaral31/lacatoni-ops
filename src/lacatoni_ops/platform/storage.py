@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote
 
+from .segredos import segredos_para_verificar
+
 
 class ConteudoRecusado(ValueError):
     pass
@@ -65,6 +67,7 @@ class Objeto:
 class ArmazemObjetos(Protocol):
     def guardar(self, conteudo: bytes, *, tipo: str, nome: str) -> Objeto: ...
     def ler(self, chave: str) -> bytes: ...
+    def apagar(self, chave: str) -> None: ...
 
 
 class ArmazemLocal:
@@ -123,6 +126,12 @@ class ArmazemLocal:
             raise IntegridadeViolada(f"hash não bate: {chave}")
         return dados
 
+    def apagar(self, chave: str) -> None:
+        """Só para a retenção (PE-311); quem chama confirma que nada mais referencia o ficheiro."""
+        if not _CHAVE.match(chave):
+            raise ConteudoRecusado("chave inválida")
+        (self._raiz / chave).unlink(missing_ok=True)
+
     # ---- URLs temporários (só depois de verificar permissões)
     def _assinar(self, texto: str, segredo: bytes | None = None) -> str:
         return hmac.new(segredo or self._segredo, texto.encode(), hashlib.sha256).hexdigest()[:32]
@@ -164,3 +173,10 @@ def cabecalhos_descarga(nome: str, tipo: str) -> dict[str, str]:
 def neutralizar_celula_csv(valor: str) -> str:
     """Células que começam por = + - @ (ou TAB/CR) viram texto: sem fórmulas em ficheiros gerados."""
     return "'" + valor if valor and valor[0] in "=+-@\t\r" else valor
+
+
+def armazem_do_ambiente() -> ArmazemLocal:
+    """O armazém configurado por variáveis de ambiente (app e worker usam o mesmo)."""
+    atual, anteriores = segredos_para_verificar("LACATONI_STORAGE_SECRET", padrao_dev="dev-" + "x" * 40)
+    return ArmazemLocal(Path(os.environ.get("LACATONI_STORAGE_DIR", "var/storage")), antivirus=SemAntivirus(),
+                        segredo=atual.encode(), segredos_anteriores=tuple(x.encode() for x in anteriores))

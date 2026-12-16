@@ -26,7 +26,8 @@ from .db import database_url
 MARGEM = 1000
 NUMERO_MAX = 9999
 # (tabela, coluna) com o sha256 de um ficheiro do armazém
-_REFERENCIAS = (("design_anexo", "hash"), ("maquete", "hash"), ("envio_versao", "pdf_hash"))
+REFERENCIAS = (("design_anexo", "hash"), ("maquete", "hash"), ("envio_versao", "pdf_hash"),
+               ("mensagem", "raw_sha"), ("mensagem_anexo", "sha256"))
 
 
 @dataclass(frozen=True)
@@ -57,14 +58,20 @@ def avancar_sequencia(conn: psycopg.Connection, *, margem: int = MARGEM, ano_atu
 
 def verificar_objetos(conn: psycopg.Connection, armazem: Path) -> list[Problema]:
     problemas: list[Problema] = []
-    for tabela, coluna in _REFERENCIAS:
-        for (sha,) in conn.execute(f"SELECT DISTINCT {coluna} FROM {tabela}"):  # noqa: S608 - nomes fixos acima
+    for tabela, coluna in REFERENCIAS:
+        for (sha,) in conn.execute(f"SELECT DISTINCT {coluna} FROM {tabela} WHERE {coluna} IS NOT NULL"):  # noqa: S608 - nomes fixos acima
             ficheiro = armazem / sha[:2] / sha
             if not ficheiro.is_file():
                 problemas.append(Problema(sha, tabela, "em falta"))
             elif hashlib.sha256(ficheiro.read_bytes()).hexdigest() != sha:
                 problemas.append(Problema(sha, tabela, "adulterado"))
     return problemas
+
+
+def referenciado(conn: psycopg.Connection, sha: str) -> bool:
+    """Algum registo ainda aponta para este ficheiro? (o armazém é endereçado por conteúdo)"""
+    return any(conn.execute(f"SELECT 1 FROM {t} WHERE {c} = %s LIMIT 1", (sha,)).fetchone()  # noqa: S608
+               for t, c in REFERENCIAS)
 
 
 def envios_por_reconciliar(conn: psycopg.Connection) -> int:

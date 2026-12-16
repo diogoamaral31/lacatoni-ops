@@ -1,7 +1,28 @@
-"""Ingestão de anexos de clientes (F3): extração determinística de linhas a partir de CSV e PDF."""
+"""Ingestão (F3): caixas de correio, correlação, triagem e extração determinística de anexos."""
+from .autenticacao import autenticar
+from .correlacao import Correlacao, correlacionar
 from .csv_extrator import CsvRecusado, extrair_csv
+from .fonte import (
+    CaixaIndisponivel,
+    CursorExpirado,
+    FonteCorreio,
+    FonteFalsa,
+    Lote,
+    MensagemBruta,
+    email_falso,
+)
+from .importacao import Grupo, PreVisualizacao, importar_csv, pre_visualizar_csv
+from .ingestao import (
+    ResultadoIngestao,
+    adicionar_caixa,
+    erros_de_ingestao,
+    ingerir_caixa,
+    ingerir_todas,
+)
 from .mapeamentos import extrair_csv_do_cliente, guardar_mapeamento, mapeamento_de
+from .mime import texto_de_html
 from .pdf import LimitesPdf, ResultadoPdf, extrair_pdf, linhas_de_tabelas
+from .retencao import apagar_mensagens_antigas
 from .tabelas import (
     CAMPOS,
     ErroLinha,
@@ -11,6 +32,22 @@ from .tabelas import (
     extrair_linhas,
     reconhecer,
 )
+from .triagem import (
+    ItemTriagem,
+    associar,
+    criar_proposta_de_mensagem,
+    descartar,
+    listar_triagem,
+    recuperar,
+)
 
-__all__ = ["CAMPOS", "CsvRecusado", "ErroLinha", "Extracao", "LimitesPdf", "LinhaExtraida", "Mapeamento",
-           "ResultadoPdf", "extrair_csv", "extrair_csv_do_cliente", "guardar_mapeamento", "mapeamento_de", "extrair_linhas", "extrair_pdf", "linhas_de_tabelas", "reconhecer"]
+__all__ = [
+    "Grupo", "PreVisualizacao", "importar_csv", "pre_visualizar_csv",
+    "CAMPOS", "CaixaIndisponivel", "Correlacao", "CsvRecusado", "CursorExpirado", "ErroLinha", "Extracao",
+    "FonteCorreio", "FonteFalsa", "ItemTriagem", "LimitesPdf", "LinhaExtraida", "Lote", "Mapeamento",
+    "MensagemBruta", "ResultadoIngestao", "ResultadoPdf", "adicionar_caixa", "apagar_mensagens_antigas", "associar", "autenticar",
+    "correlacionar", "criar_proposta_de_mensagem", "descartar", "email_falso", "erros_de_ingestao",
+    "extrair_csv", "extrair_csv_do_cliente", "extrair_linhas", "extrair_pdf", "guardar_mapeamento",
+    "ingerir_caixa", "ingerir_todas", "linhas_de_tabelas", "listar_triagem", "mapeamento_de", "reconhecer",
+    "recuperar", "texto_de_html",
+]

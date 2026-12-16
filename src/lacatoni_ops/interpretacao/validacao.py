@@ -1,12 +1,12 @@
 """PE-308: validação determinística do que o interpretador devolve. Funções puras.
 
 Nenhuma operação inválida é aplicável e cada uma diz porquê. Os números e os nomes têm de estar no
-texto do cliente (ou nas linhas extraídas do anexo): o modelo não os pode inventar. Não se verifica
-se o tamanho existe no molde (não há esse dado no modelo)."""
+texto do cliente (ou nas linhas extraídas do anexo): o modelo não os pode inventar. O artigo (SKU
+existente e tamanho no molde) verifica-se pela função que o serviço passa."""
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from typing import Any
@@ -16,6 +16,8 @@ from lacatoni_ops.ingestao import LinhaExtraida
 
 from .contrato import OperacaoSugerida, Sugestao
 
+# (linha_key ou None se for nova, cor, tamanho) -> motivo de recusa, ou ""
+VerificadorArtigo = Callable[[str | None, str, str], str]
 QUANTIDADE_MAX = 100_000
 QUANTIDADE_ATIPICA = 500
 _EXTENSO = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "três": 3, "quatro": 4, "cinco": 5, "seis": 6,
@@ -94,7 +96,7 @@ def _motivo_da_linha(op: OperacaoSugerida, e: _Estado) -> str:
 
 
 def _motivo_dos_valores(op: OperacaoSugerida, e: _Estado, cores: Collection[str], tamanhos: Collection[str],
-                        numeros: set[int]) -> str:
+                        numeros: set[int], artigo: VerificadorArtigo | None) -> str:
     nova = op.tipo == "acrescentar"
     if (nova or op.tipo == "alterar_tamanho") and not op.tamanho:
         return "falta o tamanho"
@@ -116,6 +118,11 @@ def _motivo_dos_valores(op: OperacaoSugerida, e: _Estado, cores: Collection[str]
         chave = ((op.cor or "").upper(), (op.tamanho or "").upper())
         if repetida := next((k for k, x in e.linhas.items() if (x.cor, x.tamanho) == chave), None):
             return f"já existe a linha {repetida} com esta cor e tamanho"
+    if artigo and op.tipo in ("acrescentar", "alterar_tamanho", "alterar_cor"):
+        atual = None if nova else e.linhas[op.linha_key or ""]
+        cor = (op.cor or (atual.cor if atual else "")).upper()
+        tamanho = (op.tamanho or (atual.tamanho if atual else "")).upper()
+        return artigo(None if nova else op.linha_key, cor, tamanho)
     return ""
 
 
@@ -174,7 +181,8 @@ def _total(sugestao: Sugestao, e: _Estado, texto: str, numeros: set[int]) -> lis
 
 def validar(sugestao: Sugestao, base: Mapping[str, LinhaSnapshot], *, texto_fonte: str,
             cores: Collection[str], tamanhos: Collection[str],
-            linhas_extraidas: Sequence[LinhaExtraida] = (), maximo_historico: int = 0) -> Relatorio:
+            linhas_extraidas: Sequence[LinhaExtraida] = (), maximo_historico: int = 0,
+            artigo: VerificadorArtigo | None = None) -> Relatorio:
     anexo = " ".join(f"{x.tamanho} {x.cor} {x.quantidade} {x.nome} {x.numero}" for x in linhas_extraidas)
     fonte = f"{texto_fonte}\n{anexo}"
     numeros = _numeros_do_texto(fonte)
@@ -183,7 +191,8 @@ def validar(sugestao: Sugestao, base: Mapping[str, LinhaSnapshot], *, texto_font
     aplicaveis: list[OperacaoSugerida] = []
     avisos: list[str] = []
     for i, op in enumerate(sugestao.operacoes):
-        motivo = _motivo_da_linha(op, estado) or _motivo_dos_valores(op, estado, cores, tamanhos, numeros)
+        motivo = _motivo_da_linha(op, estado) or _motivo_dos_valores(
+            op, estado, cores, tamanhos, numeros, artigo)
         resultados.append(ResultadoOperacao(i, op.tipo, op.linha_key, not motivo, motivo))
         if motivo:
             continue

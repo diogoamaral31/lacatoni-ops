@@ -269,6 +269,8 @@ Encontrados ao decompor o documento e ao cruzá-lo com o `gestao-producao-lacato
 - [ ] Segregação de funções: o `validador_sku` não pode ser quem aprovou a versão; o preço editável tem teto, e acima dele exige aprovação.
 
 ### PE-009 · Conta Sage só de leitura
+> **Decisão de 2026-12-16: não se faz.** A leitura usa `SAGE_CONN_STR` e a conta que o `sage_con` e o `lacatoni_sage` já usam; ver [runbook](runbooks/PE-009-PE-010-PE-011-sage.md). Onde outros tickets pedem "a conta do PE-009", leia-se esta ligação.
+
 `P0` · `S` · Depende de: informática · **Segurança**
 
 **Contexto:** o `sage_con` liga-se com a conta `sa` e a palavra-passe está em claro em `db.py` e `test.py`. Este ticket é **aditivo** (cria uma conta nova) e por isso seguro no pico. A rotação do `sa` é o PE-011.

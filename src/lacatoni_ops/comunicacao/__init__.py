@@ -7,6 +7,16 @@ from .envio import (
     preparar_envio,
 )
 from .fake import CanalClienteFake, CanalInternoFake
+from .inapp import (
+    CANAIS,
+    CanalInApp,
+    CanalPorPreferencia,
+    ItemInbox,
+    definir_preferencia,
+    ler_inbox,
+    marcar_lida,
+    preferencia_de,
+)
 from .notificacoes import enviar_pendentes, notificacoes_falhadas, projetar_notificacoes
 from .pdf import DadosPdf, LinhaPdf, MaquetePdf, gerar_pdf
 from .portas import (
@@ -20,6 +30,8 @@ from .portas import (
 )
 
 __all__ = [
+    "CANAIS", "CanalInApp", "CanalPorPreferencia", "ItemInbox", "definir_preferencia", "ler_inbox", "marcar_lida",
+    "preferencia_de",
     "AnexoSaida", "DadosPdf", "EnvioFalhou", "LinhaPdf", "MaquetePdf", "PreVisualizacaoEnvio", "ResultadoEnvio",
     "assunto_da", "confirmar_envio", "gerar_pdf", "preparar_envio",
     "CanalCliente", "CanalClienteFake", "CanalIndisponivel", "CanalInterno", "CanalInternoFake",

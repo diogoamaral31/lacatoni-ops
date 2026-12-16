@@ -19,18 +19,38 @@ class Definicao:
     meta: str
     janela_dias: int
     amostra_minima: int = AMOSTRA_MINIMA
+    unidade: str = "h"     # "h", "%", "€" ou "" (contagem)
 
 
 DEFINICOES = (
     Definicao("KN2", "Tempo de criação de códigos", 1,
               "Com guardrail: p50 ≤ 1 h, p90 ≤ 4 h · sem guardrail: p95 ≤ 1 min", 28),
-    Definicao("KN4", "Correção humana de SKUs", 1, "0 durante 4 semanas e ≥ 200 SKUs", 28, 200),
+    Definicao("KN4", "Correção humana de SKUs", 1, "0 durante 4 semanas e ≥ 200 SKUs", 28, 200, "%"),
     Definicao("KN7", "Lead time da pré-encomenda", 1, "p50 −20 % sem contar a espera do cliente", 90),
     Definicao("KN8", "Resposta a um pedido de alteração", 1, "p50 −30 % (F1), −50 % (F4)", 28),
-    Definicao("KN9", "Versões por proposta aprovada", 1, "Informativo", 30, 1),
+    Definicao("KN9", "Versões por proposta aprovada", 1, "Informativo", 30, 1, ""),
+    Definicao("KI3R", "Recall de aprovação", 1, "Informativo (o veto prefere perguntar)", 28, unidade="%"),
+    Definicao("KI7", "Associação automática", 1, "≥ 90 %; associação errada ≤ 0,5 %", 28, unidade="%"),
+    Definicao("KI8", "Custo do LLM", 1, "≤ 40 €/mês, cerca de 0,01 € por email", 30, 1, "€"),
+)
+_POR_DECIDIR = "precisa do golden set e do shadow (Q13 em aberto)"
+_SEM_SAGE = "precisa da leitura diária do Sage (PE-207)"
+_SEM_CAIXA = "precisa de uma caixa de correio real"
+_SEM_BRIDGE = "precisa da Bridge e do Sage (F2)"
+POR_MEDIR: tuple[tuple[str, str, str], ...] = (
+    ("KN1", "Anulações pré-aprovação", _SEM_SAGE), ("KN3", "Colisões de SKU", _SEM_SAGE),
+    ("KN5", "Artigos pendentes na conversão", _SEM_SAGE), ("KN6", "Cobertura do pipeline", _SEM_SAGE),
+    ("KI1", "Exatidão da intenção", _POR_DECIDIR), ("KI2", "Linhas exatas", _POR_DECIDIR),
+    ("KI3", "Falsas aprovações", _POR_DECIDIR), ("KI4", "Sugestões aceites sem edição", _POR_DECIDIR),
+    ("KI5", "Erros escapados", _POR_DECIDIR), ("KI6", "Latência da ingestão", _SEM_CAIXA),
+    ("KI9", "Mensagens perdidas", _SEM_CAIXA), ("KS1", "Encomendas digitadas à mão", _SEM_BRIDGE),
+    ("KS2", "Duplicados no Sage", _SEM_BRIDGE), ("KS3", "Tempo até ao registo", _SEM_BRIDGE),
+    ("KS4", "Sucesso sem intervenção", _SEM_BRIDGE), ("KS5", "Disponibilidade da Bridge", _SEM_BRIDGE),
+    ("KS6", "Deteção de falha da Bridge", _SEM_BRIDGE), ("KS7", "Divergência app e Sage", _SEM_BRIDGE),
 )
 _FUNCS = {"KN2": q.kn2_tempo_de_codigos, "KN4": q.kn4_correcao_humana, "KN7": q.kn7_lead_time,
-          "KN8": q.kn8_resposta_a_alteracao, "KN9": q.kn9_versoes_por_proposta}
+          "KN8": q.kn8_resposta_a_alteracao, "KN9": q.kn9_versoes_por_proposta,
+          "KI3R": q.ki3_recall_de_aprovacao, "KI7": q.ki7_associacao_automatica, "KI8": q.ki8_custo_do_llm}
 
 
 @dataclass(frozen=True)
@@ -44,6 +64,7 @@ class LinhaPainel:
     meta: str
     janela_dias: int
     amostra_suficiente: bool
+    unidade: str
 
 
 def definir_baseline(conn: psycopg.Connection, *, kpi: str, valor: float | None, nota: str,
@@ -64,5 +85,5 @@ def painel(conn: psycopg.Connection, agora: datetime) -> list[LinhaPainel]:
         b = conn.execute("SELECT valor FROM kpi_baseline WHERE kpi = %s ORDER BY id DESC LIMIT 1",
                          (d.id,)).fetchone()
         linhas.append(LinhaPainel(d.id, d.nome, d.versao, medida, b[0] if b else None, b is not None,
-                                  d.meta, d.janela_dias, medida.n >= d.amostra_minima))
+                                  d.meta, d.janela_dias, medida.n >= d.amostra_minima, d.unidade))
     return linhas

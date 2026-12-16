@@ -2,7 +2,7 @@
 // estado: feito | parcial | pendente | bloqueado
 window.ESTADO = {
   atualizado: "2026-12-16",
-  testes: 704, cobertura: 92, migracoes: 14,
+  testes: 903, cobertura: 92, migracoes: 15,
   tickets: [
     // S1
     ["S1 · Fundações", "PE-001", "Medir baselines dos KPIs no pico", "bloqueado", "Precisa da leitura do Sage e do pico (dez–jan)."],
@@ -14,7 +14,7 @@ window.ESTADO = {
     ["S1 · Fundações", "PE-006", "Engenharia reversa dos SKUs", "parcial", "Decomposição e classificação feitas; falta confirmar o XX com o Sage real."],
     ["S1 · Fundações", "PE-007", "Fundação do repositório", "feito", "Módulos, CI, migrações, fila, flags, testes de arquitetura."],
     ["S1 · Fundações", "PE-008", "Autenticação, papéis e auditoria", "parcial", "Papéis, autorização e auditoria feitos; falta o login SSO."],
-    ["S1 · Fundações", "PE-009", "Conta Sage só de leitura", "parcial", "Scripts e runbook prontos; falta executá-los."],
+    ["S1 · Fundações", "PE-009", "Conta Sage só de leitura", "feito", "Decidido não criar conta: liga-se como o sage_con e o lacatoni_sage (SAGE_CONN_STR)."],
     ["S1 · Fundações", "PE-010", "Ambiente de testes do Sage", "bloqueado", "Precisa da empresa de testes."],
     ["S1 · Fundações", "PE-011", "Inventário e rotação do sa", "bloqueado", "Só depois do pico."],
     ["S1 · Fundações", "PE-012", "Contrato Bridge ↔ app", "parcial", "Rascunho v0 (OpenAPI + JSON Schema)."],
@@ -35,8 +35,8 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-114", "Gerador de SKU", "feito", "10 000 casos de propriedades; reutiliza vs colide."],
     ["F1 · Propostas", "PE-115", "Guardrail de aprovação de SKUs", "feito", "Segregação, KN4, duas pessoas para desligar."],
     ["F1 · Propostas", "PE-116", "Validação de personalizações", "feito", "NOME/NUMC contra quantidades."],
-    ["F1 · Propostas", "PE-117", "Canais e notificações", "parcial", "Portas, falso e outbox; falta o adaptador Graph."],
-    ["F1 · Propostas", "PE-118", "Instrumentação e painel de KPIs", "parcial", "KN2, KN4, KN7, KN8, KN9, KP4; faltam os do Sage e LLM."],
+    ["F1 · Propostas", "PE-117", "Canais e notificações", "parcial", "Portas, outbox, worker periódico com espera crescente e canal in-app; falta o adaptador Graph/email."],
+    ["F1 · Propostas", "PE-118", "Instrumentação e painel de KPIs", "parcial", "Página de indicadores e baselines: KN2, KN4, KN7, KN8, KN9, KP4, KI3R, KI7, KI8; faltam os do Sage e o resto dos KI."],
     ["F1 · Propostas", "PE-119", "Calendário útil", "feito", "Feriados, fim de semana, hora de Lisboa."],
     ["F1 · Propostas", "PE-120", "Exportação Excel para o Sage", "bloqueado", "Depende do PE-005."],
     ["F1 · Propostas", "PE-121", "Piloto F1", "pendente", "Depois da interface."],
@@ -49,13 +49,23 @@ window.ESTADO = {
     // F2..F5 agrupados
     ["F1 · Propostas", "PE-212", "Backup e restauro", "parcial", "PITR, scripts, runbook e ensaio numa base vazia; falta produção e restauro por outra pessoa."],
     ["F2 · Sage 100c", "PE-201…216", "Outbox, Bridge, handlers, confirmação, cutover", "bloqueado", "Toda a fase depende da empresa de testes do Sage."],
-    ["F3 · LLM em shadow", "PE-305", "Extrator CSV", "parcial", "Extrator e mapeamento por cliente; falta o ecrã."],
+    ["F3 · LLM em shadow", "PE-301", "Ingestão de N caixas", "parcial", "Feito com uma caixa falsa; falta o Graph e medir com caixas reais."],
+    ["F3 · LLM em shadow", "PE-302", "Correlação mensagem → proposta", "parcial", "Cabeçalhos, token e thread; KI7 por medir no golden set."],
+    ["F3 · LLM em shadow", "PE-303", "Triagem", "feito", "Criar, associar ou descartar com motivo; correção regista o erro."],
+    ["F3 · LLM em shadow", "PE-304", "Pré-filtro por regras", "parcial", "Newsletters e respostas automáticas; falta provar no golden set."],
+    ["F3 · LLM em shadow", "PE-305", "Extrator CSV", "parcial", "Extrator, mapeamento e ecrã de importação; falta o golden set."],
     ["F3 · LLM em shadow", "PE-306", "Extrator PDF", "feito", "Texto e tabelas em processo à parte, só texto visível."],
     ["F3 · LLM em shadow", "PE-307", "Porta InterpretadorMensagens", "parcial", "Contrato, pseudonimização e adaptador falso; o real depende da Q13."],
-    ["F3 · LLM em shadow", "PE-308", "Validação determinística", "parcial", "Tudo menos o tamanho por molde."],
-    ["F3 · LLM em shadow", "PE-301…304, 309…315", "Ingestão, triagem, avaliação, segurança", "bloqueado", "Depende do Graph, do golden set e do RGPD (D16)."],
+    ["F3 · LLM em shadow", "PE-308", "Validação determinística", "feito", "Catálogos, quantidades, total, SKU existente e tamanho no molde."],
+    ["F3 · LLM em shadow", "PE-309…310", "Avaliação e shadow", "bloqueado", "Golden set e RGPD."],
+    ["F3 · LLM em shadow", "PE-311", "Custos e retenção", "parcial", "Orçamentos, corte e retenção; modelo e batch dependem do fornecedor."],
+    ["F3 · LLM em shadow", "PE-312", "Segurança contra instruções maliciosas", "feito", "Ataques sintéticos no corpo, PDF e CSV sem efeitos."],
+    ["F3 · LLM em shadow", "PE-313", "Revisão RGPD (D16)", "bloqueado", "Q13: responsável pelo tratamento e fornecedor."],
+    ["F3 · LLM em shadow", "PE-314", "Conjunto adversarial e veto", "feito", "Vocabulário fechado; negativos sintéticos; recall medido."],
+    ["F3 · LLM em shadow", "PE-315", "Autenticação do remetente", "feito", "Sem remetente autenticado não há aprovação; confirmar no M365 real."],
     ["F4 · LLM assistido", "PE-401…405", "Revisão e aplicação de sugestões", "bloqueado", "Depende da F3."],
-    ["F5 · Autonomia", "PE-501…503", "Canal in-app, desligar guardrail, webhooks", "bloqueado", "Depende das fases anteriores."]
+    ["F5 · Autonomia", "PE-501", "Canal in-app entre equipas", "feito", "Avisos na app e preferência por pessoa; ainda não há adaptador de email."],
+    ["F5 · Autonomia", "PE-502…503", "Desligar guardrail, webhooks", "bloqueado", "Depende das fases anteriores."]
   ],
   // Estados da proposta: [id, rótulo, descrição, ticket, x, y, tipo]
   estados: [
@@ -76,14 +86,17 @@ window.ESTADO = {
     ["design", "Design", "Tarefas e maquetes"],
     ["comunicacao", "Comunicação", "Canais e notificações"],
     ["sage", "Sage", "Leitura e sincronização (read-only)"],
-    ["kpi", "KPI", "Queries e painel"]
+    ["kpi", "KPI", "Queries e painel"],
+    ["ingestao", "Ingestão", "Caixas, correlação, triagem, extratores"],
+    ["interpretacao", "Interpretação", "Porta do LLM, validação, veto e custos"],
+    ["worker", "Worker", "Ciclo periódico: notificar e apagar"]
   ],
-  arestas: [["comercial","catalogo"],["sage","comercial"],["design","comercial"],["design","catalogo"],["comunicacao","comercial"],["kpi","comercial"],["kpi","design"],["kpi","catalogo"]],
+  arestas: [["comercial","catalogo"],["sage","comercial"],["design","comercial"],["design","catalogo"],["comunicacao","comercial"],["kpi","comercial"],["kpi","design"],["kpi","catalogo"],["kpi","interpretacao"],["ingestao","comercial"],["ingestao","catalogo"],["interpretacao","comercial"],["interpretacao","catalogo"],["interpretacao","ingestao"],["worker","comunicacao"],["worker","ingestao"],["worker","interpretacao"]],
   tuas: [
     ["Empresa de testes do Sage 100c", "Desbloqueia PE-004/005/010 e toda a F2"],
     ["Consentimento M365 e caixa de teste", "Desbloqueia Graph (PE-003/117/112)"],
-    ["Executar os scripts da conta só de leitura (PE-009)", "Já estão em scripts/sage e no runbook"],
-    ["Responder Q4, Q6, Q10", "Estão a correr com valores por omissão"],
+    ["Primeira leitura do Sage (--dry-run)", "SAGE_CONN_STR no .env e o extra [sage] instalado"],
+    ["Responder à Q13 (RGPD e fornecedor do LLM)", "Sem isto o shadow não arranca; há um dossier pronto"],
     ["Confirmar ADR-0001 (login SSO)", "Antes do primeiro endpoint web"]
   ]
 };

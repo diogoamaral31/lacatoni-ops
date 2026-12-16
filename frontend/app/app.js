@@ -61,7 +61,7 @@ async function entrar() {
 async function arrancar() {
   $("#login").hidden = true; $("#shell").hidden = false;
   CAT = await api("/catalogos");
-  const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
+  const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/triagem", "Triagem", () => pode("editar_proposta")], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
     ["#/design", "Design", () => pode("gerir_tarefa_design") || pode("editar_proposta")], ["#/skus", "SKUs a validar", () => pode("validar_sku")],
     ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/kpis", "KPIs", () => true], ["#/notificacoes", "Notificações", () => true]];
   $("#nav").innerHTML = nav.filter(n => n[2]()).map(n => `<a href="${n[0]}" data-h="${n[0]}">${n[1]}</a>`).join("");
@@ -75,7 +75,7 @@ window.addEventListener("hashchange", () => { if (ME && ME.nome) rota(); });
 const rotas = [[/^#\/propostas\/(\d+)$/, p => proposta(+p[1])], [/^#\/propostas$/, () => listaPropostas()], [/^#\/artigos$/, () => artigos()],
   [/^#\/design$/, () => design()], [/^#\/skus$/, () => skus()], [/^#\/precos$/, () => precos()], [/^#\/kpis$/, () => kpis()],
   [/^#\/notificacoes$/, () => notificacoes()], [/^#\/pipeline$/, () => pipeline()], [/^#\/catalogos$/, () => catalogosAdmin()],
-  [/^#\/alertas$/, () => alertasPagina()]];
+  [/^#\/alertas$/, () => alertasPagina()], [/^#\/triagem$/, () => triagem()]];
 async function rota() {
   clearInterval(POLL);
   const h = location.hash || "#/propostas";
@@ -158,7 +158,7 @@ async function proposta(id, versao) {
     <div class="tabs">${d.versoes.map(x => `<span class="tab ${x.id === d.versao ? "on" : ""}" data-v="${x.id}">v${x.n} · ${VERSAO[x.estado][0]}</span>`).join("")}</div>
     <div class="grid2"><div>
       <div class="card"><div class="top" style="margin:0 0 8px"><h2>Linhas · ${esc(v ? v.tipo : "")} ${v && v.aa ? `<span class="pill ok">AA ${esc(v.aa)}</span>` : ""}</h2>
-        ${edita ? '<div class="row"><button class="btn s" id="grelha">Grelha cor × tamanho</button><button class="btn s" id="add">+ Adicionar linha</button></div>' : ""}</div>
+        ${edita ? '<div class="row"><button class="btn s" id="grelha">Grelha cor × tamanho</button><button class="btn s" id="csv">Importar CSV</button><button class="btn s" id="add">+ Adicionar linha</button></div>' : ""}</div>
         <div id="aviso-rev"></div>
         ${d.linhas.length ? `<table><tr><th>Artigo</th><th>Cor</th><th>Tam.</th><th class="num">Qtd</th><th class="num">Preço</th><th class="num">Subtotal</th>${edita ? "<th></th>" : ""}</tr>
         ${d.linhas.map(l => linhaHtml(l, edita)).join("")}<tr><td colspan="5" class="num"><b>Total</b></td><td class="num"><b>${eur(total)}</b></td>${edita ? "<td></td>" : ""}</tr></table>` : '<div class="empty">Sem linhas.</div>'}</div>
@@ -177,6 +177,7 @@ async function proposta(id, versao) {
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/cancelar`, {method: "POST", body: {motivo: $("#m", m).value}}); fechar(); proposta(id); }, "Proposta cancelada"); }));
   on("#a-resp", () => respostaDialog(id, ultima.id));
   on("#add", () => linhaDialog(id, v.id));
+  on("#csv", () => csvDialog(id, v.id, d.linhas));
   on("#grelha", () => grelhaDialog(id, v.id));
   $$("[data-el]").forEach(b => { b.onclick = () => linhaEditDialog(id, d.linhas.find(l => l.id === +b.dataset.el)); });
   $$("[data-rl]").forEach(b => { b.onclick = () => agir(async () => { const r = await api(`/linhas/${b.dataset.rl}?revisao=${REV}`, {method: "DELETE"}); REV = r.revisao; proposta(id, v.id); }, "Linha removida"); });
@@ -410,8 +411,9 @@ async function catalogosAdmin() {
     <div class="tabs">${CATS.map(([k, n]) => `<span class="tab ${k === CATSEL ? "on" : ""}" data-c="${k}">${n}</span>`).join("")}</div>
     <div class="card"><table><tr><th>Código</th><th>Nome</th>${CATSEL === "tamanho" ? '<th class="num">Ordem</th>' : ""}${CATSEL === "malha" ? "<th>Processo</th>" : ""}<th></th></tr>
     ${vs.map(v => `<tr style="${v.ativo ? "" : "opacity:.5"}"><td class="mono">${esc(v.codigo)}</td><td>${esc(v.nome)}</td>${CATSEL === "tamanho" ? `<td class="num">${v.ordem}</td>` : ""}${CATSEL === "malha" ? `<td>${esc(v.processo_padrao)}</td>` : ""}
-      <td class="num nowrap"><button class="btn s" data-ed="${esc(v.codigo)}">Editar</button> <button class="btn s ${v.ativo ? "d" : ""}" data-at="${esc(v.codigo)}" data-v="${v.ativo ? 0 : 1}">${v.ativo ? "Desativar" : "Reativar"}</button></td></tr>`).join("")}</table></div>`;
+      <td class="num nowrap"><button class="btn s" data-ed="${esc(v.codigo)}">Editar</button> ${CATSEL === "molde" ? `<button class="btn s" data-tm="${esc(v.codigo)}">Tamanhos</button> ` : ""}<button class="btn s ${v.ativo ? "d" : ""}" data-at="${esc(v.codigo)}" data-v="${v.ativo ? 0 : 1}">${v.ativo ? "Desativar" : "Reativar"}</button></td></tr>`).join("")}</table></div>`;
   $$(".tab").forEach(t => { t.onclick = () => { CATSEL = t.dataset.c; catalogosAdmin(); }; });
+  $$("[data-tm]").forEach(b => { b.onclick = () => agir(() => tamanhosDialog(b.dataset.tm)); });
   $$("[data-at]").forEach(b => { b.onclick = () => agir(async () => { await api(`/manutencao/catalogos/${CATSEL}/${b.dataset.at}/ativo`, {method: "POST", body: {ativo: b.dataset.v === "1"}}); catalogosAdmin(); }, "Atualizado"); });
   const form = (v) => `<div class="row"><div class="f"><label>Código</label><input id="cd" class="mono" ${v ? "disabled" : ""} value="${v ? esc(v.codigo) : ""}" maxlength="${CATSEL === "molde" ? 3 : 2}"></div>
       <div class="f"><label>Nome</label><input id="nm" value="${v ? esc(v.nome) : ""}"></div></div>
@@ -428,19 +430,6 @@ async function catalogosAdmin() {
 // ------------------------------------------------------------ alertas (PE-126)
 async function alertasPagina() {
   const as = await api("/alertas");
-  $("#main").innerHTML = `<h1>Alertas</h1><p class="sub">Fila parada, credenciais a expirar, erros da aplicação e notificações falhadas. O mesmo estado está em /metrics (lacatoni_alertas_ativos).</p>
+  $("#main").innerHTML = `<h1>Alertas</h1><p class="sub">Fila parada, credenciais a expirar, erros, notificações falhadas ou paradas, caixas por ler e orçamento do LLM. O mesmo estado está em /metrics (lacatoni_alertas_ativos).</p>
     <div class="card">${as.length ? as.map(a => `<div style="margin-bottom:8px"><span class="pill ${a.gravidade === "critico" ? "bad" : "warn"}">${a.gravidade === "critico" ? "Crítico" : "Aviso"}</span> ${esc(a.mensagem)}</div>`).join("") : '<div class="empty">Tudo normal.</div>'}</div>`;
 }
-
-// ------------------------------------------------------------ KPIs, notificações
-async function kpis() {
-  const ks = await api("/kpis"), fmt = v => v == null ? "—" : Number(v).toLocaleString("pt-PT", {maximumFractionDigits: 1});
-  $("#main").innerHTML = `<h1>KPIs</h1><p class="sub">Calculados no servidor a partir dos factos registados. Durações em horas úteis.</p><div class="kpis">${ks.map(k => `<div class="card kpi"><span class="pill mut">${esc(k.id)}</span> ${k.amostra_suficiente ? "" : '<span class="pill warn">amostra insuficiente</span>'}
-    <h2 style="margin-top:8px">${esc(k.nome)}</h2><b>${k.p50 != null ? fmt(k.p50) + " h" : k.extra && k.extra.taxa != null ? fmt(k.extra.taxa * 100) + " %" : "—"}</b>
-    <div class="small mut">p50 · p90 ${fmt(k.p90)} · n = ${k.n} · janela ${k.janela_dias} d</div><div class="small" style="margin-top:6px">Meta: ${esc(k.meta)}</div><div class="small mut">Baseline: ${k.baseline == null ? "por definir" : fmt(k.baseline)}</div></div>`).join("")}</div>`;
-}
-async function notificacoes() {
-  const ns = await api("/notificacoes");
-  $("#main").innerHTML = `<h1>Notificações</h1><p class="sub">Uma por evento relevante (maquete pedida/entregue, SKUs por validar, erro no Sage).</p><div class="card">${ns.length ? `<table>${ns.map(n => `<tr><td>${esc(n.assunto)}</td><td class="mut">${dt(n.criada_em)}</td><td>${pill(n.estado, {pendente: ["Pendente", "warn"], enviada: ["Enviada", "ok"], falhada: ["Falhou", "bad"]})}</td></tr>`).join("")}</table>` : '<div class="empty">Sem notificações.</div>'}</div>`;
-}
-entrar();

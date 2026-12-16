@@ -1,0 +1,42 @@
+"""`python -m lacatoni_ops.sage [--dry-run]`: lê artigos e clientes do Sage e atualiza o espelho na app.
+Com `--dry-run` só lê e conta, sem tocar na base da app. No Sage nunca escreve."""
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+
+import psycopg
+
+from lacatoni_ops.platform.db import database_url
+
+from .leitura import LeitorSage, SageError
+from .ligacao import leitor_do_ambiente
+from .sync import sincronizar_artigos, sincronizar_clientes
+
+
+def correr(argv: Sequence[str] | None = None, *, leitor: LeitorSage | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m lacatoni_ops.sage", description=__doc__)
+    parser.add_argument("--dry-run", action="store_true", help="lê e conta; não grava nada")
+    args = parser.parse_args(argv)
+    try:
+        leitor = leitor or leitor_do_ambiente()
+        if args.dry_run:
+            print(f"artigos: {len(leitor.artigos())}")
+            print(f"clientes: {len(leitor.clientes())}")
+            return 0
+        with psycopg.connect(database_url(), autocommit=True) as conn:
+            for tipo, sincronizar in (("artigos", sincronizar_artigos), ("clientes", sincronizar_clientes)):
+                sid = sincronizar(conn, leitor)
+                row = conn.execute("SELECT lidos, criados, desativados FROM sage_sync WHERE id = %s",
+                                   (sid,)).fetchone()
+                lidos, criados, desativados = row or (0, 0, 0)
+                print(f"{tipo}: {lidos} lidos, {criados} criados, {desativados} desativados")
+    except (SageError, ValueError) as exc:  # ValueError: leitura vazia, não se desativa nada
+        print(f"falhou: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(correr())

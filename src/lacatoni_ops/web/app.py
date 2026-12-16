@@ -12,14 +12,13 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated, Any
 
 import psycopg
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -28,18 +27,18 @@ from lacatoni_ops import catalogo as cat
 from lacatoni_ops import comercial as com
 from lacatoni_ops import comunicacao as cm
 from lacatoni_ops import design as des
+from lacatoni_ops import ingestao as ing
+from lacatoni_ops import interpretacao as itp
 from lacatoni_ops import kpi
 from lacatoni_ops import pipeline as pipe
 from lacatoni_ops.platform import alertas as alr
 from lacatoni_ops.platform.authz import (
     Acao,
-    Papel,
     Recusado,
     Utilizador,
     pode,
     pode_ver_proposta,
 )
-from lacatoni_ops.platform.db import database_url
 from lacatoni_ops.platform.flags import is_enabled
 from lacatoni_ops.platform.migrate import MIGRATIONS_DIR
 from lacatoni_ops.platform.observabilidade import METRICAS, configurar_logging
@@ -47,14 +46,18 @@ from lacatoni_ops.platform.segredos import (
     em_producao,
     ler_segredo,
     problemas_de_configuracao,
-    segredos_para_verificar,
 )
 from lacatoni_ops.platform.storage import (
-    ArmazemLocal,
     ConteudoRecusado,
-    SemAntivirus,
+    armazem_do_ambiente,
     cabecalhos_descarga,
 )
+
+from . import correio
+from .comum import Conn, User
+from .comum import proposta_ou_404 as _proposta_ou_404
+from .comum import url_da_base as _url
+from .comum import versao_info as _versao_info
 
 QTD = Annotated[int, Field(ge=1, le=1_000_000)]
 PRECO = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=4, allow_inf_nan=False)]
@@ -62,41 +65,10 @@ PERSONALIZACOES = Annotated[list[dict[str, Annotated[str, Field(max_length=200)]
 HORAS = Annotated[float, Field(gt=0, le=10_000, allow_inf_nan=False)]
 
 FRONTEND = Path(__file__).resolve().parents[3] / "frontend" / "app"
+_armazem = armazem_do_ambiente
 
 
-def _url() -> str:
-    return database_url()
-
-
-def get_conn() -> Iterator[psycopg.Connection]:
-    with psycopg.connect(_url(), autocommit=True) as conn:
-        yield conn
-
-
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
-
-
-def get_user(conn: Conn, x_utilizador: Annotated[str | None, Header()] = None) -> Utilizador:
-    if os.environ.get("LACATONI_DEV_LOGIN") != "1":
-        raise HTTPException(401, "autenticação SSO ainda não disponível (ADR-0001)")
-    if not x_utilizador or not x_utilizador.isdigit():
-        raise HTTPException(401, "sem sessão")
-    row = conn.execute("SELECT id, ativo FROM utilizador WHERE id = %s", (int(x_utilizador),)).fetchone()
-    if row is None or not row[1]:
-        raise HTTPException(401, "utilizador inválido")
-    papeis = frozenset(Papel(r[0]) for r in conn.execute(
-        "SELECT papel FROM utilizador_papel WHERE utilizador_id = %s", (row[0],)))
-    return Utilizador(int(row[0]), papeis)
-
-
-User = Annotated[Utilizador, Depends(get_user)]
 router = APIRouter(prefix="/api")
-
-
-def _armazem() -> ArmazemLocal:
-    atual, anteriores = segredos_para_verificar("LACATONI_STORAGE_SECRET", padrao_dev="dev-" + "x" * 40)
-    return ArmazemLocal(Path(os.environ.get("LACATONI_STORAGE_DIR", "var/storage")), antivirus=SemAntivirus(),
-                        segredo=atual.encode(), segredos_anteriores=tuple(x.encode() for x in anteriores))
 
 
 # ------------------------------------------------------------------ sessão
@@ -173,14 +145,6 @@ def nova_proposta(body: NovaProposta, conn: Conn, u: User) -> dict[str, Any]:
     ref = com.criar_proposta(conn, cliente_id=body.cliente_id, comercial=u)
     com.criar_versao(conn, proposta_id=ref.id, autor=u)
     return {"id": ref.id, "numero": ref.numero}
-
-
-def _proposta_ou_404(conn: psycopg.Connection, u: Utilizador, pid: int) -> tuple[int, str, str, int]:
-    row = conn.execute("SELECT p.id, p.numero, c.nome, p.comercial_id FROM proposta p"
-                       " JOIN cliente c ON c.id = p.cliente_id WHERE p.id = %s", (pid,)).fetchone()
-    if row is None or not pode_ver_proposta(u, int(row[3])):
-        raise HTTPException(404, "proposta não encontrada")   # sem distinguir (sem IDOR)
-    return int(row[0]), str(row[1]), str(row[2]), int(row[3])
 
 
 def _linhas(conn: psycopg.Connection, versao_id: int) -> list[dict[str, Any]]:
@@ -373,13 +337,6 @@ def revisao_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -
     if row is None:
         return {"versao": None, "revisao": None}
     return {"versao": row[0], "revisao": com.revisao_da_versao(conn, row[0])}
-
-
-def _versao_info(conn: psycopg.Connection, vid: int) -> tuple[int, int, str]:
-    row = conn.execute("SELECT proposta_id, n, estado FROM proposta_versao WHERE id = %s", (vid,)).fetchone()
-    if row is None:
-        raise HTTPException(404, "versão não encontrada")
-    return int(row[0]), int(row[1]), str(row[2])
 
 
 class Preco(BaseModel):
@@ -663,7 +620,8 @@ def kpis(conn: Conn, u: User) -> list[dict[str, Any]]:
     return [{"id": linha.id, "nome": linha.nome, "versao_query": linha.versao_query, "n": linha.medida.n,
              "p50": linha.medida.p50, "p90": linha.medida.p90, "extra": linha.medida.extra,
              "baseline": linha.baseline, "meta": linha.meta, "janela_dias": linha.janela_dias,
-             "amostra_suficiente": linha.amostra_suficiente}
+             "amostra_suficiente": linha.amostra_suficiente, "unidade": linha.unidade,
+             "baseline_definida": linha.baseline_definida}
             for linha in kpi.painel(conn, datetime.now(UTC))]
 
 
@@ -761,9 +719,28 @@ LOG = logging.getLogger("lacatoni.web")
 _METODOS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 
+def _alertas_do_correio(conn: psycopg.Connection) -> list[alr.Alerta]:
+    """Orçamento do LLM, caixas por ler e avisos parados (o worker pode estar em baixo)."""
+    out: list[alr.Alerta] = []
+    orcamento = itp.estado_orcamento(conn)
+    if orcamento.aviso:
+        out.append(alr.Alerta("orcamento_llm", alr.Gravidade.CRITICO if orcamento.fracao >= 1 else alr.Gravidade.AVISO,
+                              f"orçamento diário do LLM a {orcamento.fracao:.0%}"))
+    out += [alr.Alerta("erro_de_ingestao", alr.Gravidade.AVISO, f"a caixa {caixa} não foi lida: {erro}")
+            for caixa, erro in ing.erros_de_ingestao(conn).items()]
+    parados = conn.execute("SELECT count(*) FROM notificacao WHERE estado <> 'enviada' AND tentativas < 5"
+                           " AND criada_em < now() - interval '15 minutes'"
+                           " AND proxima_tentativa_em < now() - interval '15 minutes'").fetchone()
+    if parados and parados[0]:
+        out.append(alr.Alerta("notificacoes_por_enviar", alr.Gravidade.AVISO,
+                              f"{parados[0]} notificação(ões) por enviar há mais de 15 min (worker parado?)"))
+    return out
+
+
 def _alertas(conn: psycopg.Connection) -> list[alr.Alerta]:
     falhadas = cm.notificacoes_falhadas(conn)
     extra = [alr.Alerta("notificacoes_falhadas", alr.Gravidade.AVISO, f"{falhadas} notificação(ões) falhadas")] if falhadas else []
+    extra += _alertas_do_correio(conn)
     return (alr.alertas_da_fila(conn) + alr.alertas_de_credenciais(
         alr.credenciais_do_ambiente(os.environ.get("LACATONI_CREDENCIAIS_EXPIRAM")))
         + alr.alerta_de_erros(METRICAS.eventos_na_janela("http_erros_5xx", alr.ERROS_5XX_JANELA_S)) + extra)
@@ -785,6 +762,7 @@ def criar_app() -> FastAPI:
                   docs_url=None if producao else "/api/docs", redoc_url=None,
                   openapi_url=None if producao else "/api/openapi.json")
     app.include_router(router)
+    app.include_router(correio.router)
     configurar_logging()
 
     @app.middleware("http")

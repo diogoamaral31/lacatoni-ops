@@ -28,7 +28,15 @@ from lacatoni_ops.comercial import (
     importar_clientes,
     sugerir_clientes_por_email,
 )
-from lacatoni_ops.sage import atraso_minutos, desatualizado, sincronizar_artigos, sincronizar_clientes
+from lacatoni_ops.sage import (
+    SageError,
+    atraso_minutos,
+    desatualizado,
+    sincronizar_artigos,
+    sincronizar_clientes,
+)
+from lacatoni_ops.sage.__main__ import correr
+from tests.conftest import TEST_URL
 from tests.helpers import novo_cliente, novo_sku
 
 pytestmark = pytest.mark.db
@@ -219,3 +227,38 @@ def test_failed_sync_is_recorded_and_does_not_refresh_staleness(conn: psycopg.Co
         sincronizar_artigos(conn, Quebrado([], []), T0 + timedelta(minutes=20))
     assert conn.execute("SELECT erro FROM sage_sync WHERE erro IS NOT NULL").fetchone() == ("rede em baixo",)
     assert desatualizado(conn, "artigos", T0 + timedelta(minutes=20))
+
+
+# ------------------------------------------------------------- comando de sincronização
+class _LeitorFixo:
+    def artigos(self) -> list[ArtigoSage]:
+        return [ArtigoSage("ART-CLI", "PACAB")]
+
+    def clientes(self) -> list[ClienteSage]:
+        return [ClienteSage("90001", "Clube do Comando")]
+
+
+def test_dry_run_reads_sage_and_writes_nothing(monkeypatch: pytest.MonkeyPatch,
+                                                capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.delenv("LACATONI_DATABASE_URL", raising=False)
+    assert correr(["--dry-run"], leitor=_LeitorFixo()) == 0
+    saida = capsys.readouterr().out
+    assert "artigos: 1" in saida and "clientes: 1" in saida
+
+
+def test_sync_command_writes_articles_and_customers(conn: psycopg.Connection,
+                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LACATONI_DATABASE_URL", str(TEST_URL))
+    assert correr([], leitor=_LeitorFixo()) == 0
+    assert conn.execute("SELECT count(*) FROM artigo_sage WHERE codigo = 'ART-CLI'").fetchone() == (1,)
+    assert conn.execute("SELECT nome FROM cliente WHERE codigo_sage = '90001'").fetchone() == ("Clube do Comando",)
+    assert conn.execute("SELECT count(*) FROM sage_sync WHERE concluida_em IS NOT NULL").fetchone() == (2,)
+
+
+def test_sync_command_reports_a_sage_failure(capsys: pytest.CaptureFixture[str]) -> None:
+    class Partido(_LeitorFixo):
+        def artigos(self) -> list[ArtigoSage]:
+            raise SageError("não foi possível ligar ao Sage (OperationalError)")
+
+    assert correr(["--dry-run"], leitor=Partido()) == 1
+    assert "não foi possível ligar" in capsys.readouterr().err

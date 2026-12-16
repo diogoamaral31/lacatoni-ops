@@ -39,3 +39,15 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     command: >
       sh -c "pip install -q -e . uvicorn && python scripts/seed_demo.py && uvicorn lacatoni_ops.web:app --host 0.0.0.0 --port 8000"
+  worker:
+    image: python:3.11-slim
+    working_dir: /app
+    volumes: [".:/app"]
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      LACATONI_DATABASE_URL: postgresql://lacatoni:lacatoni_dev@db:5432/lacatoni_app
+      LACATONI_ENV: dev
+      PIP_ROOT_USER_ACTION: ignore
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: sh -c "pip install -q -e . && python -m lacatoni_ops.worker"

@@ -19,6 +19,21 @@ services:
       LACATONI_CREDENCIAIS_EXPIRAM: ${LACATONI_CREDENCIAIS_EXPIRAM:-}
     volumes: ["storage:/app/var/storage"]
     secrets: [database_url, storage_secret, storage_secret_anterior, metrics_token]
+  worker:                                    # envio periódico de notificações e retenção (PE-117)
+    image: ${IMAGE:?defina IMAGE}
+    command: ["python", "-m", "lacatoni_ops.worker"]
+    healthcheck: {disable: true}             # não serve HTTP; a paragem vê-se no alerta de avisos parados
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      LACATONI_ENV: prod
+      LACATONI_DATABASE_URL_FILE: /run/secrets/database_url
+      LACATONI_STORAGE_SECRET_FILE: /run/secrets/storage_secret
+    volumes: ["storage:/app/var/storage"]
+    secrets: [database_url, storage_secret]
 volumes:
   storage: {}
 secrets:

@@ -7,9 +7,9 @@
 
 | Blocker | Quem | Bloqueia | Pedido / próximo passo |
 | :--- | :--- | :--- | :--- |
-| Conta SQL só de leitura no Sage | **Diogo** (não há equipa de TI) | PE-009, e daí PE-001, PE-006, PE-122, PE-207 | Correr [pe009_conta_leitura.sql](../scripts/sage/pe009_conta_leitura.sql) com a conta `sa` (SSMS ou `sqlcmd`), fora de horas. A base `CLAREZA_1GCO` é a que `sage_con` e `lacatoni_sage` já leem (SQL Server 2022, instância `sage2018`). Até lá, as leituras usam o `sa` já existente, só com SELECT. |
+| Primeira leitura real do Sage pela app | **Diogo** | PE-001, PE-006, PE-122, PE-207 | Decidido (2026-12-16): sem conta própria; usa-se `SAGE_CONN_STR` como no `sage_con`/`lacatoni_sage`. Falta pôr a cadeia no `.env`, instalar o extra `[sage]` e correr `python -m lacatoni_ops.sage --dry-run` ([runbook](runbooks/PE-009-PE-010-PE-011-sage.md)). Só há comando manual: o agendamento de 15 min (PE-122) está por montar. |
 | Q1: **empresa de testes** do Sage 100c (e licença da API COM) | Diogo (sem TI: como obter?) | PE-010, PE-004, PE-005, PE-012 e toda a F2 | Único blocker grande que resta do lado do Sage. Há de ser o Diogo a montá-la: cópia da base para uma instância separada e licença/chaves para a API COM, provavelmente através do revendedor Sage (confirmar a versão exata do 100c e se a licença cobre a `ApiGestao`). Sem isto não há teste de escrita COM (P13). |
-| Consentimento do administrador M365 e caixa de teste | Admin M365 | PE-003, PE-117, PE-112, login SSO (ADR-0001) | Pedir hoje o consentimento para permissões de aplicação limitadas a caixas. Responder também à P8 (n.º e tipo de caixas). |
+| Consentimento do administrador M365 e caixa de teste | Admin M365 | PE-003, PE-112, adaptadores reais do PE-117 e do PE-301, login SSO (ADR-0001) | Pedir hoje o consentimento para permissões de aplicação limitadas a caixas. Responder também à P8 (n.º e tipo de caixas). |
 | Q12: onde estão `arquitetura-producao-lacatoni.md` e o módulo de produção | Diogo | Confirmação do stack, PE-210, numeração dos ADR | Assumido: Python 3.11, FastAPI, Postgres. A app de produção atual é um protótipo JS com Supabase. Confirmar ou mudar o stack. |
 | Q8: modelo comum de CSV dos clientes | Comerciais | PE-305 | Por omissão: mapeamento de colunas por cliente. |
 | Q13: responsável pelo tratamento e fornecedor do LLM (D16) | Lacatoni (RGPD) | PE-313, PE-310 e o arranque do shadow (F3) | Sem resposta o shadow não arranca. Condições mínimas em 5.D. Dossier pronto para o responsável: [DOSSIER-Q13-RGPD-LLM.md](DOSSIER-Q13-RGPD-LLM.md). |
@@ -35,7 +35,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Cancelar `sage_comando` PENDENTE ao cancelar a proposta ou numa alteração pós-aprovação (C04, C23) | PE-104 | PE-201 | `politica_comando_em_voo` já decide o que fazer; falta a tabela. Há um `TODO(PE-201)` em `cancelar_proposta`. |
 | Factos de integração reais: `skus_validados` (`sku.validado_por`), `erro_sage`, `registada` (leitura do Sage), `em_producao` (projeção da produção) | PE-104 | PE-115, PE-201, PE-207, módulo de produção (Q12) | Hoje entram por `FactosExternos`; por omissão "nada aconteceu". |
 | Cliente sem código Sage não avança para `a_registar_sage` (A7) | PE-104 | PE-101, PE-201 | O estado derivado ainda não olha para `cliente.codigo_sage`; o bloqueio previsto é no enfileiramento (PE-201). |
-| Ligar `registar_resposta` à caixa de entrada (extrair `In-Reply-To`/`References` dos emails reais) | PE-113 | PE-117 (Graph) | A função recebe os ids já extraídos; a leitura do email vem do adaptador.
+| Registar a resposta a partir do email (`registar_resposta`) | PE-113 | PE-117 (Graph), F4 (PE-401/402) | A ingestão já lê `In-Reply-To`/`References` e associa a mensagem à proposta; o registo da resposta continua manual, de propósito. |
 | `sku` e `pedido_artigo` são stubs (id, código, descrição) | PE-103 | PE-102, PE-109, PE-114 | Estender em expand/contract. O mesmo para `cliente` (PE-101), `interpretacao_id` (F3) e `preco_tabela_id` (PE-106): colunas sem FK por enquanto. |
 | **Lacuna na especificação:** como termina uma alteração pós-aprovação que o cliente abandona | PE-104 / C04 | Decisão de negócio | Se a N+1 fica `nao_aprovada` e o cliente desiste, a proposta fica em `em_preparacao` até o comercial criar nova versão. Falta a operação "desistir da alteração" (por exemplo, nova versão igual à aprovada, ou voltar ao estado anterior). |
 | Numeração `LAC-P-AAAA-NNNN` limitada a 9999/ano | PE-103 / 5.B | — | O `CHECK` recusa a proposta nº 10 000. A reposição após restauro já existe (`restauro avancar`). |
@@ -69,19 +69,34 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Fact `sem_maquete` | Só entra por `design.estado_proposta(...)`; `comercial.estado_proposta_db` continua a ignorá-lo se chamado diretamente. |
 | Tarefa de Design | Falta cancelar tarefa, trocar o artigo, e a fila/vista do Design (UI). Anexos do briefing guardam só o hash: a ligação ao armazém (PE-111) fica ao chamador. Município (feriado) por configurar também afeta `tempo_em_design`. |
 | PE-118: fonte dos KPIs | As queries usam os factos imutáveis (versões enviadas/decididas, SKUs, evento `resposta_registada`), não só a tabela `evento`: os instantes `versao_enviada`/`versao_decidida` estão nas próprias versões. A tabela `evento` imutável e a emissão na mesma transação já existiam (PE-103/104). |
-| KPIs ainda sem query | KN1, KN5, KN6 (leitura diária do Sage com a conta só de leitura), KN3, KS1–KS7 (Bridge/Sage, PE-2xx), KI1–KI9 (LLM, F3), KP1/KP2 (restauro, PE-212). KP3 sai do CI. KP4 tem a query `kp4_transicoes_sem_autor` mas não a execução diária agendada. |
+| KPIs ainda sem query | KN1, KN5, KN6 (leitura diária do Sage com a conta só de leitura), KN3, KS1–KS7 (Bridge/Sage, PE-2xx), KI1, KI2, KI4, KI5, KI6, KI9 (golden set e LLM real, F3), KP1/KP2 (restauro, PE-212). KP3 sai do CI. KP4 tem a query `kp4_transicoes_sem_autor` mas não a execução diária agendada. A página lista-os em "Ainda por medir". |
 | KN2 | Mede só "aprovação → último SKU validado". O alvo "sem guardrail: p95 ≤ 1 min de relógio" não está separado (usa horas úteis para tudo); falta o corte por guardrail ligada/desligada. KN7 mede do `criada_em` da proposta (não do "primeiro pedido" no email, que só existirá com ingestão). KN8 parte do registo da resposta, não do instante do email. |
-| Painel | É só dados (`painel()`): não há página nem gate automático. Metas e janelas estão em `kpi.DEFINICOES`; baselines em `kpi_baseline` (imutável, nova linha por alteração; `valor=None` = não mensurável). O limite de Wilson está em `platform.estatistica`, mas só o KN4 o usa; os outros gates (KI) vêm com a F3. |
+| Painel | Há página (`#/kpis`) e registo de baselines; não há gate automático. Metas e janelas estão em `kpi.DEFINICOES`; baselines em `kpi_baseline` (imutável, nova linha por alteração; `valor=None` = não mensurável). O limite de Wilson está em `platform.estatistica`, mas só o KN4 o usa; os outros gates (KI) vêm com a F3. |
 
 ### 3.00 PE-117 (canais e notificações)
 
 | Item | Nota |
 | :--- | :--- |
 | Adaptador real do Graph (`CanalCliente`) e do email interno (`CanalInterno`) | Depende do consentimento M365 / registo da app (ADR-0001). Só existe o adaptador falso. O teste de contrato `tests/unit/test_canais_contrato.py` corre contra uma lista de adaptadores: acrescentar o real a `ADAPTADORES_*` (a correr só com credenciais). O `delta_cursor` fica no adaptador; a porta só vê um cursor opaco. |
-| Ingestão e envio ao cliente | Só as portas existem. O worker de ingestão (ler → `registar_resposta`) e o envio da proposta (PE-112) por escrever. |
+| Envio ao cliente e adaptador de email interno | O envio real (PE-112) e o adaptador de email do `CanalInterno` estão por escrever. A ingestão usa a porta `FonteCorreio`; `CanalCliente.receber` ficou sem uso (decidir se se retira quando houver Graph). |
 | Eventos `maquete_pedida`, `maquete_entregue`, `excecao_sage` | A projeção já os mapeia, mas ainda ninguém os emite (PE-110, PE-201). `skus_gerados` já é emitido (PE-114). |
-| Agendar `projetar_notificacoes` + `enviar_pendentes` | Falta o job periódico (fila já existe); chamar ambos num worker. Falhas ficam em `notificacao.erro`; após 5 tentativas deixa de tentar (falta alerta, PE-126). |
 | Destinatários | Papel (design, validador_sku) ou dono da proposta; a resolução de papel → endereços fica no adaptador. |
+
+### 3.000000000 PE-117, PE-118, PE-301 a PE-304, PE-311 a PE-315, PE-501 (lote com caixa falsa)
+
+Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso real é de esperar retrabalho.
+
+| Item | Nota |
+| :--- | :--- |
+| PE-301 · fonte real | Só `FonteFalsa`. Falta o adaptador Graph (cursor/delta, anexos grandes, limites de pedidos) e medir o p95 com caixas reais; a carga de 2 000 emails foi medida só com a falsa. |
+| PE-302 / PE-304 · golden set | KI7 (≥ 90 % certo, ≤ 0,5 % errado) e "0 emails comerciais filtrados por engano" não se medem sem o golden set (PE-002b). |
+| PE-315 · `Authentication-Results` | Só se lê o **primeiro** cabeçalho (o do servidor de receção). Confirmar no M365 real o formato e que um cabeçalho injetado nunca fica acima. |
+| PE-312 / PE-314 · conjunto adversarial | Os ataques e os 100 negativos são **sintéticos, escritos por quem escreveu o veto**: provam a regra, não o comportamento com clientes reais nem com um modelo real. Acrescentar casos do golden set. |
+| PE-314 · recall do veto | A aprovação só passa com um vocabulário fechado: frases invulgares ("fechado, avancem com isso") lêem-se como dúvida. Alargar com os dados do shadow, olhando para a KI3R. |
+| PE-311 · preço e tokens | Preço do modelo é um valor de trabalho (0,50 / 2,00 € por milhão) e os tokens são estimados quando o adaptador não os devolve. "Modelo pequeno por omissão" e *batch* dependem do fornecedor (Q13). |
+| PE-117 · email interno | As notificações entregam-se dentro da app; quem preferir email fica por servir até haver adaptador. |
+| PE-116 no CSV | Um nome sem número de camisola continua a bloquear o envio (regra existente); a pré-visualização avisa. |
+| Interface | Triagem, importação de CSV, indicadores, avisos e tamanhos do molde foram verificados à mão no browser; não há testes automáticos de interface. |
 
 ### 3.00000000 PE-212 / PE-305 a PE-308
 
@@ -89,14 +104,12 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | :--- | :--- |
 | PE-212 · produção | Scripts e [runbook](runbooks/PE-212-backup-restauro.md) prontos e PITR ensaiado numa base vazia. Falta: ligar o PITR no servidor real, escolher o destino das cópias, agendar (cron), alerta de arquivo parado e um restauro cronometrado com dados reais **por outra pessoa**. Obrigatório antes do piloto (PE-121). |
 | PE-212 · reconciliação Sage | A parte bidirecional e "a Bridge não duplica" só fecham com o PE-207. |
-| PE-305 · ecrã | Não há endpoint nem ecrã para carregar o CSV e confirmar o mapeamento (PE-303). |
+| PE-305 · golden set | O critério "100 % de linhas exatas no golden set CSV" espera pelo golden set (PE-002). Há testes de propriedades e o ecrã de importação. |
 | PE-306 · isolamento | O processo do PDF corre sem credenciais no ambiente e com limites; o isolamento de utilizador e de rede é do deploy. |
 | PE-306 · texto invisível | Filtra branco, < 3 pt e fora da página. Texto branco sobre fundo escuro perde-se; o modo de render invisível não é detetado. |
 | PE-307 · adaptador real | Só existe o falso: depende da Q13. O teste de contrato dos dois adaptadores fica por fazer. |
 | PE-307 · pseudonimização | Só substitui nomes conhecidos, emails, IBAN, telefones e NIF. **Nomes desconhecidos em texto livre seguem em claro: resolver antes do shadow (PE-313).** |
-| PE-307 · retenção | `interpretacao` guarda dados pessoais; o apagamento aos 90 dias é o PE-311. |
-| PE-308 · molde | Não valida o tamanho por molde (o catálogo não tem essa relação). |
-| PE-307 / 308 · uso | Sem rotas nem UI, de propósito (shadow). |
+| PE-307 / 308 · uso | O worker **não** chama o LLM: `interpretar_ingerida` existe mas não está ligada a nenhum ciclo (Q13). |
 
 ### 3.0000000 PE-108 / PE-123 / PE-125 / PE-126 / PE-127
 
@@ -110,7 +123,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | PE-125 · infraestrutura | Faltam os servidores de staging e produção, as chaves SSH/ambientes do GitHub e o **rollback ensaiado** (o `deploy.sh` faz rollback para a imagem anterior, mas só foi testado em sintaxe). O workflow `cd.yml` termina em passos por configurar. |
 | PE-125 · migrações | Ensaiar cada migração numa cópia da base antes de produção (procedimento no runbook; ainda não automatizado). |
 | PE-126 · plantão | Sonda de uptime externa, regras de alerta e canal de plantão (PE-214) são configuração fora do código. Os alertas só existem em `/api/alertas` e `/metrics`; nada envia notificações sozinho. |
-| PE-126 · ingestão | O alerta de falha de ingestão de emails só faz sentido quando a ingestão existir (F3). |
+| PE-126 · ingestão | O alerta `erro_de_ingestao` existe; só se prova em produção com a fonte real. |
 | PE-127 · cofre | A app lê ficheiros montados (`*_FILE`); falta escolher e montar o cofre real (Key Vault na UE com rotação e auditoria). A rotação de um segredo sem downtime está testada para o `LACATONI_STORAGE_SECRET`; os restantes segredos futuros (Graph, SSO) devem seguir o mesmo padrão. |
 | PE-126 · traces | Só existe `X-Request-ID` (e vai nos logs); não há traces distribuídos (OpenTelemetry). Entra com a Bridge/ingestão. |
 | PE-126 · alerta de erros | Janela deslizante de 15 min **por processo** (memória); com várias réplicas cada uma alerta pelas suas. A regra definitiva fica no Prometheus (`rate(http_erros_5xx_total[15m])`). |
@@ -165,6 +178,5 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 
 - **`psycopg` bloqueado no Windows** pela política de controlo de aplicações (DLL do `pq`). Os testes correm em contentor: `docker compose --profile tests run --rm tests`. Como não há TI, aceitar o contentor como forma oficial de correr os testes localmente (ou desbloquear a DLL na política da máquina).
 - **Docker Desktop** tem de estar a correr para os testes.
-- O workflow de CI ([ci.yml](../.github/workflows/ci.yml)) **nunca foi executado**: não há remoto GitHub configurado neste repositório. Validar no primeiro push.
+- O workflow de CI ([ci.yml](../.github/workflows/ci.yml)) corre no GitHub e, na última verificação, falhava no passo `pip-audit` (`pip` e `setuptools` antigos no runner). Atualizar os dois antes do `pip-audit` ainda está por fazer.
 - **Python no Windows:** `Path.write_text` usa cp1252 por omissão e corrompe acentos. Usar sempre `encoding="utf-8"` (ou bytes). Já aconteceu uma vez em `authz.py` e foi corrigido.
-- Os ficheiros `ARQUITETURA-PRE-ENCOMENDA.md` e `TICKETS.md` aparecem como apagados na raiz e `docs/` como não rastreado: a mudança para `docs/` ainda não foi commitada.

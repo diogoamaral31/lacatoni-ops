@@ -3,7 +3,16 @@
 Estado a 2026-12-09, em pleno pico (dez–jan). Estes passos dependem de terceiros; o código
 está preparado, mas **nada foi executado contra o Sage**.
 
-## PE-009 · Conta só de leitura (aditivo, seguro no pico)
+## Leitura do Sage (decisão de 2026-12-16)
+**Não se cria conta só de leitura.** A app liga-se como o `sage_con` e o `lacatoni_sage`: cadeia ODBC em `SAGE_CONN_STR`, com a conta que eles já usam (`sa`), e pyodbc em modo de leitura.
+
+- **Risco aceite:** a conta pode escrever em tudo. Quem impede escritas é só o código (`assert_read_only`: uma única instrução `SELECT`); o `readonly=True` do driver é uma indicação, não uma barreira.
+- A cadeia fica no `.env` (ignorado pelo Git) ou num ficheiro de segredo (`SAGE_CONN_STR_FILE`). **Nunca no repositório**, que é público.
+- Instalar, numa máquina com o ODBC Driver 18 e acesso ao servidor: `pip install -e ".[sage]"`.
+- Primeiro só ler e contar: `python -m lacatoni_ops.sage --dry-run`. Depois `python -m lacatoni_ops.sage` (precisa de `LACATONI_DATABASE_URL`). Correr fora de horas durante o pico.
+- A rotação do `sa` (PE-011) passa a incluir o `.env` desta app.
+
+## PE-009 · Conta só de leitura (não adotado; os passos ficam para o caso de se rever a decisão)
 Quem executa: Diogo (não há equipa de TI), com a conta `sa` já usada por `sage_con` e `lacatoni_sage`. Passos:
 1. Corre [pe009_conta_leitura.sql](../../scripts/sage/pe009_conta_leitura.sql) fora de horas,
    (SSMS ou `sqlcmd`) com uma palavra-passe nova gerada (gestor de palavras-passe).
@@ -16,8 +25,8 @@ Pedir hoje (0,5 d), porque tem espera longa:
 - [ ] Versão exata do Sage 100c, onde está instalado, e contacto do parceiro Sage (Q1).
 - [ ] Máquina separada da de produção, empresa de testes com cópia **anonimizada**.
 - [ ] Licença da API COM (`ApiGestao`) para essa máquina.
-- [ ] Duas contas distintas: serviço da Bridge (COM, mínimo) e leitura (PE-009).
-- Aceitação: escrita na empresa de testes não aparece na real; a conta de leitura não escreve.
+- [ ] Conta própria para o serviço da Bridge (COM, mínimo).
+- Aceitação: escrita na empresa de testes não aparece na real.
 - Sem isto, **não há teste de escrita COM** (P13) e o PE-004 não arranca.
 
 ## PE-011 · Inventário e rotação do `sa` (só depois do pico)

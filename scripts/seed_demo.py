@@ -7,7 +7,6 @@ from __future__ import annotations
 import os
 import sys
 from decimal import Decimal
-from pathlib import Path
 
 import psycopg
 from psycopg import conninfo, sql
@@ -32,9 +31,10 @@ from lacatoni_ops.comercial import (
     importar_precos,
 )
 from lacatoni_ops.design import criar_tarefa, entregar_maquete, enviar_versao_com_maquetes
+from lacatoni_ops.ingestao import FonteFalsa, adicionar_caixa, email_falso, ingerir_todas
 from lacatoni_ops.platform.authz import Papel, Utilizador
 from lacatoni_ops.platform.migrate import migrate
-from lacatoni_ops.platform.storage import ArmazemLocal, SemAntivirus
+from lacatoni_ops.platform.storage import armazem_do_ambiente
 
 PRECOS = """tipo;chave;escalao_qtd;valor;inicio;fim
 pai;26LC012;1;12,50;2026-01-01;2026-12-31
@@ -62,6 +62,24 @@ def garantir_base(url: str) -> None:
             c.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nome)))
 
 
+def semear_correio(conn: psycopg.Connection) -> None:
+    """Uma caixa falsa com três emails, lidos pela ingestão a sério, para a triagem ter o que mostrar."""
+    if conn.execute("SELECT count(*) FROM caixa_email").fetchone() != (0,):
+        return
+    endereco = "comercial@lacatoni.local"
+    adicionar_caixa(conn, endereco=endereco, tipo="PARTILHADA")
+    fonte = FonteFalsa()
+    csv = "tamanho;cor;quantidade;nome;numero\nM;AZBR;1;Rui;7\nL;AZBR;3;;\n"
+    for i, (de, assunto, corpo, anexos) in enumerate((
+            ("rui@leoes.pt", "Equipamentos para a nova época", "Olá, seguem os tamanhos em anexo.\n\nRui",
+             [("equipa.csv", "text/csv", csv.encode())]),
+            ("sonia@atletico.pt", "Uma dúvida sobre prazos", "Quando é que conseguem entregar?", []),
+            ("geral@outroclube.pt", "Pedido de orçamento", "Queremos 30 polos vermelhos.", []))):
+        fonte.entregar(endereco, "INBOX", email_falso(mid=f"<demo{i}@exemplo>", de=de, assunto=assunto, corpo=corpo,
+                                                      anexos=anexos))
+    ingerir_todas(conn, fonte=fonte, armazem=armazem_do_ambiente())
+
+
 def main() -> None:
     url = os.environ.get("LACATONI_DATABASE_URL")
     if not url:
@@ -70,7 +88,8 @@ def main() -> None:
     with psycopg.connect(url, autocommit=True) as conn:
         migrate(conn)
         if conn.execute("SELECT count(*) FROM utilizador").fetchone() != (0,):
-            print("Base já tem dados: nada a fazer.")
+            semear_correio(conn)
+            print("Base já tem dados.")
             return
         with conn.transaction():   # tudo ou nada: um seed falhado não deixa a base a meio
             ana = utilizador(conn, "Ana Comercial", Papel.COMERCIAL)
@@ -134,13 +153,12 @@ def main() -> None:
                             preco_unit=Decimal("7.5"), pedido_artigo_id=pa3)
             t3 = criar_tarefa(conn, proposta_id=p3.id, pedido_artigo_id=pa3, briefing="T-shirt azul e branca.", autor=rui)
             png = b"\x89PNG\r\n\x1a\n" + b"demo" * 8
-            armazem = ArmazemLocal(Path(os.environ.get("LACATONI_STORAGE_DIR", "var/storage")), antivirus=SemAntivirus(),
-                                   segredo=os.environ.get("LACATONI_STORAGE_SECRET", "dev-" + "x" * 40).encode())
-            obj = armazem.guardar(png, tipo="image/png", nome="maquete.png")
+            obj = armazem_do_ambiente().guardar(png, tipo="image/png", nome="maquete.png")
             entregar_maquete(conn, tarefa_id=t3, ficheiro_hash=obj.sha256, nome="maquete.png", autor=marta)
             enviar_versao_com_maquetes(conn, versao_id=v3, autor=rui, email_envio_id="<seed-p3@lacatoni.local>")
             decidir_versao(conn, versao_id=v3, decisao=Decisao.APROVAR, autor=rui, evidencia="Email do cliente: 'aprovado'")
             gerar_skus_da_versao(conn, versao_id=v3, verificacao_sage_ok=True)
+        semear_correio(conn)
     print("Seed concluído. Utilizadores: Ana/Rui (comercial), Marta (design), Paulo (validador), Admin.")
 
 

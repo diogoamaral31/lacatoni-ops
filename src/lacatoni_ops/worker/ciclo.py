@@ -1,0 +1,63 @@
+"""Um ciclo do worker: ingerir, notificar e aplicar a retenção. Cada passo é independente: a falha de
+um fica registada e não impede os outros. Um lock na base garante um só ciclo de cada vez."""
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+import psycopg
+
+from lacatoni_ops.comunicacao import CanalInterno, enviar_pendentes, projetar_notificacoes
+from lacatoni_ops.ingestao import FonteCorreio, apagar_mensagens_antigas, ingerir_todas
+from lacatoni_ops.interpretacao import apagar_interpretacoes_antigas
+from lacatoni_ops.platform.storage import ArmazemObjetos
+
+LOG = logging.getLogger("lacatoni.worker")
+_LOCK = 117
+ESPERA = timedelta(minutes=1)          # 1, 2, 4, 8, 16 minutos entre tentativas
+
+
+@dataclass
+class ResultadoCiclo:
+    ingeridas: int = 0
+    enviadas: int = 0
+    falhadas: int = 0
+    apagadas: int = 0
+    erros: list[str] = field(default_factory=list)
+
+
+def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObjetos,
+          fonte: FonteCorreio | None = None) -> ResultadoCiclo | None:
+    """None se outro worker está a meio de um ciclo. Sem `fonte` (ainda não há a real) não ingere."""
+    row = conn.execute("SELECT pg_try_advisory_lock(%s)", (_LOCK,)).fetchone()
+    if not row or not row[0]:
+        return None
+    r = ResultadoCiclo()
+
+    def ingerir(f: FonteCorreio) -> None:
+        total = ingerir_todas(conn, fonte=f, armazem=armazem)
+        r.ingeridas = total.novas
+        r.erros += [f"caixa {caixa}: {erro}" for caixa, erro in total.falhas.items()]
+
+    def notificar() -> None:
+        projetar_notificacoes(conn)
+        r.enviadas, r.falhadas = enviar_pendentes(conn, canal, espera=ESPERA)
+
+    def reter() -> None:
+        r.apagadas = apagar_mensagens_antigas(conn, armazem) + apagar_interpretacoes_antigas(conn)
+
+    passos: list[tuple[str, Callable[[], None]]] = [("notificações", notificar), ("retenção", reter)]
+    if fonte is not None:
+        passos.insert(0, ("ingestão", lambda: ingerir(fonte)))
+    try:
+        for nome, passo in passos:
+            try:
+                passo()
+            except Exception as e:  # noqa: BLE001 - um passo partido não pára os outros
+                LOG.error("passo do worker falhou", extra={"passo": nome}, exc_info=True)
+                r.erros.append(f"{nome}: {type(e).__name__}")
+    finally:
+        conn.execute("SELECT pg_advisory_unlock(%s)", (_LOCK,))
+    return r

@@ -1,0 +1,47 @@
+"""`python -m lacatoni_ops.worker`: corre um ciclo a cada LACATONI_WORKER_INTERVALO_S (60 s).
+
+Não há ainda fonte de correio real (Graph) nem adaptador de email: notifica dentro da app e aplica a
+retenção. Nunca usa adaptadores falsos, para não dar como enviado o que não saiu."""
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import threading
+
+import psycopg
+
+from lacatoni_ops.comunicacao import CanalPorPreferencia
+from lacatoni_ops.platform.db import database_url
+from lacatoni_ops.platform.observabilidade import configurar_logging
+from lacatoni_ops.platform.segredos import problemas_de_configuracao
+from lacatoni_ops.platform.storage import armazem_do_ambiente
+
+from .ciclo import ciclo
+
+LOG = logging.getLogger("lacatoni.worker")
+
+
+def main() -> None:
+    configurar_logging()
+    if problemas := problemas_de_configuracao():
+        raise SystemExit("configuração inválida para produção: " + "; ".join(problemas))
+    intervalo = max(5.0, float(os.environ.get("LACATONI_WORKER_INTERVALO_S", "60")))
+    parar = threading.Event()
+    for sinal in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sinal, lambda *_: parar.set())
+    armazem = armazem_do_ambiente()
+    while not parar.is_set():
+        try:
+            with psycopg.connect(database_url(), autocommit=True, connect_timeout=5) as conn:
+                r = ciclo(conn, canal=CanalPorPreferencia(conn), armazem=armazem)
+            if r and (r.enviadas or r.falhadas or r.apagadas or r.erros):
+                LOG.info("ciclo", extra={"enviadas": r.enviadas, "falhadas": r.falhadas, "apagadas": r.apagadas,
+                                         "erros": "; ".join(r.erros)})
+        except Exception:  # noqa: BLE001 - a base pode estar a reiniciar: tenta no ciclo seguinte
+            LOG.error("ciclo falhou", exc_info=True)
+        parar.wait(intervalo)
+
+
+if __name__ == "__main__":
+    main()

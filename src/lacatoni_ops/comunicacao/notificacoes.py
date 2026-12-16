@@ -1,6 +1,8 @@
 """Notificações internas: uma por evento, em caixa de saída, sem duplicados após retry."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 import psycopg
 
 from lacatoni_ops.platform.flags import is_enabled
@@ -40,13 +42,16 @@ def projetar_notificacoes(conn: psycopg.Connection) -> int:
     return criadas
 
 
-def enviar_pendentes(conn: psycopg.Connection, canal: CanalInterno, *, limite: int = 100) -> tuple[int, int]:
+def enviar_pendentes(conn: psycopg.Connection, canal: CanalInterno, *, limite: int = 100,
+                     espera: timedelta = timedelta(0)) -> tuple[int, int]:
     """Envia as pendentes/falhadas. Uma falha do canal fica registada e não propaga: devolve
-    (enviadas, falhadas). Repetir depois reenvia só o que falta (o canal é idempotente por chave)."""
+    (enviadas, falhadas). Repetir depois reenvia só o que falta (o canal é idempotente por chave).
+    Com `espera`, uma falha só volta a tentar passado esse tempo, que duplica a cada tentativa."""
     enviadas = falhadas = 0
     rows = conn.execute(
         "SELECT id, chave, destinatario_papel, destinatario_id, assunto, corpo FROM notificacao"
-        " WHERE estado <> 'enviada' AND tentativas < %s ORDER BY id LIMIT %s",
+        " WHERE estado <> 'enviada' AND tentativas < %s AND proxima_tentativa_em <= now()"
+        " ORDER BY id LIMIT %s",
         (MAX_TENTATIVAS, limite)).fetchall()
     for nid, chave, papel, uid, assunto, corpo in rows:
         destino = f"utilizador:{uid}" if uid else f"papel:{papel}"
@@ -54,7 +59,8 @@ def enviar_pendentes(conn: psycopg.Connection, canal: CanalInterno, *, limite: i
             canal.notificar(Notificacao(chave, destino, assunto, corpo))
         except (CanalIndisponivel, OSError) as exc:
             conn.execute("UPDATE notificacao SET estado = 'falhada', tentativas = tentativas + 1,"
-                         " erro = %s WHERE id = %s", (str(exc)[:500], nid))
+                         " erro = %s, proxima_tentativa_em = now() + %s * power(2, tentativas) WHERE id = %s",
+                         (str(exc)[:500], espera, nid))
             falhadas += 1
         else:
             conn.execute("UPDATE notificacao SET estado = 'enviada', enviada_em = now(),"

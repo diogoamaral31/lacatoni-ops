@@ -259,10 +259,10 @@ def test_unhandled_error_is_json_500_with_request_id_and_counts_as_5xx(api: Test
     import sys
 
     from lacatoni_ops.platform.observabilidade import METRICAS
-    webapp = sys.modules["lacatoni_ops.web.app"]       # `lacatoni_ops.web.app` como atributo é a instância FastAPI
+    comum = sys.modules["lacatoni_ops.web.comum"]
     cliente = TestClient(criar_app(), raise_server_exceptions=False)
     antes = METRICAS.eventos_na_janela("http_erros_5xx", 60)
-    monkeypatch.setattr(webapp, "database_url", lambda: (_ for _ in ()).throw(RuntimeError("sem db segredo")))
+    monkeypatch.setattr(comum, "database_url", lambda: (_ for _ in ()).throw(RuntimeError("sem db segredo")))
     r = cliente.get("/api/dev/utilizadores")
     assert r.status_code == 500 and r.headers["X-Request-ID"] and "segredo" not in r.text
     assert METRICAS.eventos_na_janela("http_erros_5xx", 60) == antes + 1

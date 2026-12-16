@@ -1,0 +1,65 @@
+# Deploy
+
+Passos para quando a app estiver pronta a instalar: o que há a recolher e a pedir antes, e a primeira leitura do Sage.
+
+## Fazer já, sem esperar pelo deploy
+
+### A. Recolher os emails de referência (PE-002a)
+Até ao fim do pico (dez–jan). São a base do golden set.
+
+1. Criar uma pasta fora do repositório e sem partilhas. Os emails podem ter nomes de menores.
+2. Guardar cerca de 200 emails reais em **`.eml`**, sem mexer nas caixas. O Outlook clássico grava `.msg`, que a app não lê: usar o Outlook novo ou o da web.
+3. Misturar corpo, PDF e CSV, português e inglês, e vários clientes. Incluir conversas completas e o máximo de aprovações e de pedidos de alteração.
+4. Reservar um segundo lote do pico para testar no fim, sem o usar antes.
+5. Não os rotular ainda, e **não os colar em chats nem em nenhum LLM** enquanto o RGPD (Q13) não estiver decidido.
+
+### B. Acesso ao Microsoft 365 (PE-003)
+Depende de terceiros. Desbloqueia o envio e a leitura de email reais e o login, sem o qual a app não pode ficar acessível fora da máquina.
+
+1. Identificar o administrador do M365.
+2. Decidir que caixas a app vai ler e de onde vai enviar (quantas, e se são pessoais ou partilhadas).
+3. Pedir uma caixa partilhada de teste.
+4. Pedir o registo da aplicação `lacatoni-ops`, com certificado e permissões de ler, criar rascunhos e enviar.
+5. Pedir que o acesso fique **limitado a essas caixas** com *RBAC for Applications* no Exchange. Não dar `Mail.*` no Entra: isso abre todas as caixas da empresa.
+6. No mesmo contacto, pedir o registo para o login (SSO) e confirmar o [ADR-0001](adr/0001-login-sso.md).
+7. Está feito quando a app lê a caixa de teste e é **recusada** noutra.
+
+## Antes de começar
+- Máquina na rede da empresa, com Python 3.11 ou superior e o **ODBC Driver 18 for SQL Server**.
+- O código da app numa pasta `lacatoni-ops`. Todos os comandos correm nessa pasta, em PowerShell.
+
+## 1. Primeira leitura do Sage
+
+1. Copiar a linha `SAGE_CONN_STR=` do `.env` do `gestao-producao-lacatoni` para o `.env` desta app. Esse ficheiro fica fora do Git; a cadeia nunca vai para o repositório.
+2. Instalar:
+   ```powershell
+   py -m venv .venv
+   .venv\Scripts\python -m pip install -e ".[sage]"
+   ```
+3. Testar, só a ler:
+   ```powershell
+   .venv\Scripts\python -m lacatoni_ops.sage --dry-run
+   ```
+
+O `--dry-run` só conta artigos e clientes. Durante o pico (dez–jan), correr fora de horas.
+
+## 2. Gravar na app
+
+Sem `--dry-run`, o comando grava os artigos e os clientes na base da app. O endereço da base não se lê do `.env`: define-se antes, na mesma janela.
+
+```powershell
+$env:LACATONI_DATABASE_URL = "postgresql://UTILIZADOR:PALAVRA_PASSE@SERVIDOR:5432/BASE"
+.venv\Scripts\python -m lacatoni_ops.sage
+```
+
+- Entram os **clientes reais**.
+- Artigos que o Sage não devolva ficam inativos, e o mesmo para clientes com código Sage (nada é apagado). Numa base com os dados de demonstração, os 4 artigos de exemplo ficam inativos.
+- **Ainda não corre sozinho** de 15 em 15 minutos: falta montar o agendamento (PE-122).
+
+## Atenção
+A ligação usa a mesma conta dos outros projetos (`sa`), que pode escrever em todo o Sage. O que o impede é o código da app, que só aceita uma instrução `SELECT` de cada vez. Ver a decisão no [runbook do Sage](runbooks/PE-009-PE-010-PE-011-sage.md).
+
+## Resto da instalação
+- Entrega, observabilidade, segredos e worker: [runbook de operação](runbooks/PE-125-126-127-operacao.md).
+- Backup e restauro: [runbook PE-212](runbooks/PE-212-backup-restauro.md).
+- **Ainda não há login de produção** (SSO, [ADR-0001](adr/0001-login-sso.md)): até existir, ninguém consegue entrar na app em produção.

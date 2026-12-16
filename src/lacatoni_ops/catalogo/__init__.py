@@ -27,6 +27,13 @@ from .gerador import (
     gerar,
 )
 from .manutencao import atualizar_valor, criar_valor, listar_valores, mudar_ativo
+from .moldes import (
+    codigo_da_variante,
+    codigos_dos_skus,
+    definir_tamanhos_do_molde,
+    tamanhos_do_molde,
+    variantes_do_artigo,
+)
 from .pesquisa import (
     Candidato,
     MotivoEmFalta,
@@ -58,6 +65,7 @@ from .registo import (
 )
 
 __all__ = [
+    "codigo_da_variante", "codigos_dos_skus", "definir_tamanhos_do_molde", "tamanhos_do_molde", "variantes_do_artigo",
     "atualizar_valor", "criar_valor", "listar_valores", "mudar_ativo",
     "FLAG_GUARDRAIL", "KN4", "AcaoValidacao", "Catalogos", "ConflitoCatalogo", "CriterioGuardrail", "DadosPedido", "dados_pedido",
     "EntradaSku", "ErroGeracao", "Existente", "NivelNovo", "Resultado", "aa_da_aprovacao",

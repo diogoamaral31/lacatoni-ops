@@ -9,6 +9,7 @@ import psycopg
 
 from lacatoni_ops.catalogo import kn4
 from lacatoni_ops.design import tempo_em_design
+from lacatoni_ops.interpretacao import custo_por_email, recall_aprovacao
 from lacatoni_ops.platform.calendario import horas_uteis_entre
 from lacatoni_ops.platform.estatistica import percentil, wilson
 
@@ -101,3 +102,29 @@ def kp4_transicoes_sem_autor(conn: psycopg.Connection) -> int:
     row = conn.execute("SELECT count(*) FROM proposta_versao WHERE estado IN ('aprovada', 'nao_aprovada',"
                        " 'substituida') AND decidida_por IS NULL").fetchone()
     return int(row[0]) if row else 0
+
+
+def ki3_recall_de_aprovacao(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Aprovações registadas pelo comercial que a sugestão também leu como aprovação (PE-314)."""
+    lidas, total = recall_aprovacao(conn, desde, ate)
+    return Medida(total, extra={"taxa": lidas / total if total else None})
+
+
+def ki7_associacao_automatica(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Respostas do cliente ligadas sozinhas à proposta certa, sobre todas as respostas ligadas."""
+    row = conn.execute(
+        "SELECT count(*), count(*) FILTER (WHERE associacao_origem = 'AUTO' AND NOT EXISTS (SELECT 1 FROM"
+        " associacao_erro e WHERE e.mensagem_id = m.id)), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM"
+        " associacao_erro e WHERE e.mensagem_id = m.id AND e.origem_anterior = 'AUTO')) FROM mensagem m"
+        " WHERE direcao = 'ENTRADA' AND in_reply_to IS NOT NULL AND proposta_id IS NOT NULL"
+        " AND recebida_em >= %s AND recebida_em < %s", (desde, ate)).fetchone()
+    total, certas, erradas = (int(x) for x in row) if row else (0, 0, 0)
+    if not total:
+        return Medida(0)
+    return Medida(total, extra={"taxa": certas / total, "taxa_errada": erradas / total})
+
+
+def ki8_custo_do_llm(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    custo, emails, por_email = custo_por_email(conn, desde, ate)
+    return Medida(emails, extra={"eur_total": float(custo),
+                                 "eur_por_email": float(por_email) if por_email is not None else None})
