@@ -23,9 +23,14 @@ _NIF = re.compile(r"(?<!\d)\d{3}[ .-]?\d{3}[ .-]?\d{3}(?!\d)")
 _CAMPOS_RESERVADOS = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime"}
 
 
+# (padrão, marca) por ordem de aplicação: IBAN e email antes dos números soltos
+PADROES_PII: tuple[tuple[re.Pattern[str], str], ...] = (
+    (_EMAIL, "[email]"), (_IBAN, "[iban]"), (_TELEFONE, "[telefone]"), (_NIF, "[nif]"))
+
+
 def ocultar_pii(texto: str) -> str:
     """Substitui dados pessoais por marcadores. Ordem importa: IBAN e email antes dos números soltos."""
-    for padrao, marca in ((_EMAIL, "[email]"), (_IBAN, "[iban]"), (_TELEFONE, "[telefone]"), (_NIF, "[nif]")):
+    for padrao, marca in PADROES_PII:
         texto = padrao.sub(marca, texto)
     return texto
 

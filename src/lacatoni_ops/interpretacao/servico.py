@@ -1,0 +1,161 @@
+"""PE-307: interpretar uma mensagem contra a versão vigente. A chamada ao fornecedor é feita fora de
+qualquer transação; uma falha definitiva deixa "sem sugestão" e não bloqueia o comercial."""
+from __future__ import annotations
+
+import json
+import random
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from typing import Any
+
+import psycopg
+
+from lacatoni_ops.catalogo import listar_valores
+from lacatoni_ops.comercial import LinhaSnapshot, carregar_snapshot
+from lacatoni_ops.ingestao import LinhaExtraida
+
+from .contrato import Sugestao, esquema, ler_sugestao
+from .porta import (
+    INSTRUCAO,
+    VERSAO_PROMPT,
+    ErroDoFornecedor,
+    FornecedorIndisponivel,
+    InterpretadorMensagens,
+    LimitadorConcorrencia,
+    PedidoInterpretacao,
+)
+from .pseudonimos import Pseudonimizador, repor, sem_assinatura
+from .validacao import validar
+
+TEXTO_MAX = 20_000
+TENTATIVAS = 4
+LIMITADOR = LimitadorConcorrencia()
+
+
+class SugestaoObsoleta(Exception):
+    """A versão-base já não é a vigente (C16): a sugestão tem de ser recalculada."""
+
+
+@dataclass(frozen=True)
+class Interpretacao:
+    id: int
+    estado: str
+    motivo: str
+    versao_base_id: int
+    sugestao: dict[str, Any] | None = None
+    relatorio: dict[str, Any] | None = None
+
+
+def _vigente(conn: psycopg.Connection, proposta_id: int) -> int:
+    row = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s ORDER BY n DESC LIMIT 1",
+                       (proposta_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"a proposta {proposta_id} não tem versões")
+    return int(row[0])
+
+
+def _pedido(base: Mapping[str, LinhaSnapshot], texto: str, extraidas: Sequence[LinhaExtraida],
+            p: Pseudonimizador, catalogo: Mapping[str, Mapping[str, str]]) -> PedidoInterpretacao:
+    """Só dados desta proposta, sem preços (vêm sempre da tabela) nem IDs internos."""
+    vigentes = [
+        {"linha_key": x.linha_key, "cor": x.cor, "tamanho": x.tamanho, "quantidade": x.qtd,
+         "personalizacoes": [{"codigo": z.codigo, "valor": p.aplicar(z.valor) if z.codigo == "NOME" else z.valor}
+                             for z in x.personalizacoes]}
+        for x in base.values()]
+    dados = {
+        "catalogo": catalogo,           # código -> nome, para traduzir "azul" ou "M"
+        "mensagem": p.aplicar(sem_assinatura(texto)),
+        "linhas_vigentes": vigentes,
+        "linhas_do_anexo": [{**asdict(x), "nome": p.aplicar(x.nome) if x.nome else ""} for x in extraidas],
+    }
+    return PedidoInterpretacao(INSTRUCAO, "DADOS:\n" + json.dumps(dados, ensure_ascii=False),
+                               json.dumps(esquema()), VERSAO_PROMPT)
+
+
+def _chamar(interpretador: InterpretadorMensagens, pedido: PedidoInterpretacao,
+            limitador: LimitadorConcorrencia, dormir: Callable[[float], None]) -> str:
+    for tentativa in range(TENTATIVAS - 1):
+        try:
+            with limitador:
+                return interpretador.interpretar(pedido)
+        except FornecedorIndisponivel:
+            dormir(2.0 ** tentativa + random.random() / 2)   # noqa: S311 - jitter, não é criptografia
+    with limitador:                                          # última tentativa: a exceção segue
+        return interpretador.interpretar(pedido)
+
+
+def _guardar(conn: psycopg.Connection, *, proposta_id: int, versao: int, ref: str, modelo: str, estado: str,
+             motivo: str = "", sugestao: dict[str, Any] | None = None,
+             relatorio: dict[str, Any] | None = None) -> Interpretacao:
+    row = conn.execute(
+        "INSERT INTO interpretacao (proposta_id, versao_base_id, mensagem_ref, modelo, versao_prompt, estado,"
+        " motivo, intent, confianca, sugestao, relatorio) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+        " ON CONFLICT (mensagem_ref, versao_base_id, modelo, versao_prompt) DO UPDATE SET estado = EXCLUDED.estado,"
+        " motivo = EXCLUDED.motivo, intent = EXCLUDED.intent, confianca = EXCLUDED.confianca,"
+        " sugestao = EXCLUDED.sugestao, relatorio = EXCLUDED.relatorio RETURNING id",
+        (proposta_id, versao, ref, modelo, VERSAO_PROMPT, estado, motivo,
+         sugestao["intent"] if sugestao else None, sugestao["confianca"] if sugestao else None,
+         json.dumps(sugestao, ensure_ascii=False) if sugestao else None,
+         json.dumps(relatorio, ensure_ascii=False) if relatorio else None)).fetchone()
+    if row is None:
+        raise RuntimeError("falha ao gravar a interpretação")
+    return Interpretacao(int(row[0]), estado, motivo, versao, sugestao, relatorio)
+
+
+def _ler(bruto: str, mapa: Mapping[str, str]) -> tuple[Sugestao, list[str]]:
+    sugestao, ignorados = ler_sugestao(json.loads(bruto))
+    for p in sugestao.personalizacoes:
+        p.valor = repor(p.valor, mapa)
+    sugestao.rascunho_resposta = repor(sugestao.rascunho_resposta, mapa)
+    return sugestao, ignorados
+
+
+def interpretar_mensagem(conn: psycopg.Connection, *, proposta_id: int, mensagem_ref: str, texto: str,
+                         interpretador: InterpretadorMensagens, linhas_extraidas: Sequence[LinhaExtraida] = (),
+                         nomes_conhecidos: Sequence[str] = (), limitador: LimitadorConcorrencia | None = None,
+                         dormir: Callable[[float], None] = time.sleep) -> Interpretacao:
+    versao = _vigente(conn, proposta_id)
+    feita = conn.execute(
+        "SELECT id, estado, motivo, sugestao, relatorio FROM interpretacao WHERE mensagem_ref = %s"
+        " AND versao_base_id = %s AND modelo = %s AND versao_prompt = %s AND estado = 'pendente'",
+        (mensagem_ref, versao, interpretador.modelo, VERSAO_PROMPT)).fetchone()
+    if feita:       # a mesma mensagem não paga duas chamadas; uma falha volta a tentar
+        return Interpretacao(int(feita[0]), feita[1], feita[2], versao, feita[3], feita[4])
+    base = carregar_snapshot(conn, versao)
+    texto = texto[:TEXTO_MAX]
+    nomes = [*nomes_conhecidos, *(x.nome for x in linhas_extraidas if x.nome),
+             *(z.valor for x in base.values() for z in x.personalizacoes if z.codigo == "NOME")]
+    pseud = Pseudonimizador(nomes)
+    catalogo = {chave: {v["codigo"]: v["nome"] for v in listar_valores(conn, nome) if v["ativo"]}
+                for chave, nome in (("cores", "cor"), ("tamanhos", "tamanho"))}
+    pedido = _pedido(base, texto, linhas_extraidas, pseud, catalogo)
+    comum: dict[str, Any] = {"proposta_id": proposta_id, "versao": versao, "ref": mensagem_ref,
+                             "modelo": interpretador.modelo}
+    try:
+        bruto = _chamar(interpretador, pedido, limitador or LIMITADOR, dormir)
+    except (FornecedorIndisponivel, ErroDoFornecedor) as e:
+        return _guardar(conn, **comum, estado="sem_sugestao", motivo=f"fornecedor: {type(e).__name__}")
+    try:
+        sugestao, ignorados = _ler(bruto, pseud.mapa)
+    except ValueError:
+        return _guardar(conn, **comum, estado="sem_sugestao", motivo="saída inválida do interpretador")
+    relatorio = validar(sugestao, base, texto_fonte=texto, cores=catalogo["cores"],
+                        tamanhos=catalogo["tamanhos"], linhas_extraidas=linhas_extraidas,
+                        maximo_historico=max((x.qtd for x in base.values()), default=0)).como_dict()
+    relatorio["campos_descartados"] = ignorados
+    estado = "pendente" if _vigente(conn, proposta_id) == versao else "obsoleta"
+    return _guardar(conn, **comum, estado=estado, sugestao=sugestao.model_dump(mode="json"), relatorio=relatorio)
+
+
+def verificar_base_vigente(conn: psycopg.Connection, interpretacao_id: int) -> int:
+    """Chamar ao aceitar, com a proposta bloqueada. Devolve a versão-base ou marca a sugestão obsoleta."""
+    row = conn.execute("SELECT proposta_id, versao_base_id, estado FROM interpretacao WHERE id = %s",
+                       (interpretacao_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"interpretação {interpretacao_id} não existe")
+    if row[2] != "pendente" or _vigente(conn, row[0]) != row[1]:
+        conn.execute("UPDATE interpretacao SET estado = 'obsoleta' WHERE id = %s AND estado = 'pendente'",
+                     (interpretacao_id,))
+        raise SugestaoObsoleta("a versão mudou desde que a sugestão foi feita: recalcular")
+    return int(row[1])

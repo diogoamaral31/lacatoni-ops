@@ -1,8 +1,8 @@
 // Dados do painel de acompanhamento. Atualizar à mão no fim de cada lote (ou gerar a partir do CI).
 // estado: feito | parcial | pendente | bloqueado
 window.ESTADO = {
-  atualizado: "2026-12-11",
-  testes: 616, cobertura: 93, migracoes: 13,
+  atualizado: "2026-12-16",
+  testes: 704, cobertura: 92, migracoes: 14,
   tickets: [
     // S1
     ["S1 · Fundações", "PE-001", "Medir baselines dos KPIs no pico", "bloqueado", "Precisa da leitura do Sage e do pico (dez–jan)."],
@@ -47,8 +47,13 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-126", "Observabilidade e alertas", "parcial", "Logs sem PII, /healthz, /readyz, /metrics e alertas; faltam uptime externo, regras e plantão."],
     ["F1 · Propostas", "PE-127", "Segredos e cofre", "parcial", "Segredos por ficheiro, rotação sem downtime, produção recusa dev; falta o cofre real."],
     // F2..F5 agrupados
-    ["F2 · Sage 100c", "PE-201…216", "Outbox, Bridge, handlers, confirmação, backup, cutover", "bloqueado", "Toda a fase depende da empresa de testes do Sage."],
-    ["F3 · LLM em shadow", "PE-301…315", "Ingestão, triagem, extratores, avaliação, segurança", "bloqueado", "Depende do Graph, do golden set e do RGPD (D16)."],
+    ["F1 · Propostas", "PE-212", "Backup e restauro", "parcial", "PITR, scripts, runbook e ensaio numa base vazia; falta produção e restauro por outra pessoa."],
+    ["F2 · Sage 100c", "PE-201…216", "Outbox, Bridge, handlers, confirmação, cutover", "bloqueado", "Toda a fase depende da empresa de testes do Sage."],
+    ["F3 · LLM em shadow", "PE-305", "Extrator CSV", "parcial", "Extrator e mapeamento por cliente; falta o ecrã."],
+    ["F3 · LLM em shadow", "PE-306", "Extrator PDF", "feito", "Texto e tabelas em processo à parte, só texto visível."],
+    ["F3 · LLM em shadow", "PE-307", "Porta InterpretadorMensagens", "parcial", "Contrato, pseudonimização e adaptador falso; o real depende da Q13."],
+    ["F3 · LLM em shadow", "PE-308", "Validação determinística", "parcial", "Tudo menos o tamanho por molde."],
+    ["F3 · LLM em shadow", "PE-301…304, 309…315", "Ingestão, triagem, avaliação, segurança", "bloqueado", "Depende do Graph, do golden set e do RGPD (D16)."],
     ["F4 · LLM assistido", "PE-401…405", "Revisão e aplicação de sugestões", "bloqueado", "Depende da F3."],
     ["F5 · Autonomia", "PE-501…503", "Canal in-app, desligar guardrail, webhooks", "bloqueado", "Depende das fases anteriores."]
   ],

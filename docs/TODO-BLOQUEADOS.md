@@ -1,6 +1,6 @@
 # TODO · Itens em espera por blockers
 
-> Atualizado em 2026-12-09. Lista só o que **ficou para trás** durante a implementação por depender de algo fora do código. Quando um blocker se resolve, mover o item para o ticket correspondente em [TICKETS.md](TICKETS.md) e apagá-lo daqui.
+> Atualizado em 2026-12-16. Lista só o que **ficou para trás** durante a implementação por depender de algo fora do código. Quando um blocker se resolve, mover o item para o ticket correspondente em [TICKETS.md](TICKETS.md) e apagá-lo daqui.
 > Os códigos PE, Q, P, D e C são os de [ARQUITETURA-PRE-ENCOMENDA.md](ARQUITETURA-PRE-ENCOMENDA.md) e [TICKETS.md](TICKETS.md).
 
 ## 1. Blockers externos (pessoas e terceiros)
@@ -38,7 +38,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Ligar `registar_resposta` à caixa de entrada (extrair `In-Reply-To`/`References` dos emails reais) | PE-113 | PE-117 (Graph) | A função recebe os ids já extraídos; a leitura do email vem do adaptador.
 | `sku` e `pedido_artigo` são stubs (id, código, descrição) | PE-103 | PE-102, PE-109, PE-114 | Estender em expand/contract. O mesmo para `cliente` (PE-101), `interpretacao_id` (F3) e `preco_tabela_id` (PE-106): colunas sem FK por enquanto. |
 | **Lacuna na especificação:** como termina uma alteração pós-aprovação que o cliente abandona | PE-104 / C04 | Decisão de negócio | Se a N+1 fica `nao_aprovada` e o cliente desiste, a proposta fica em `em_preparacao` até o comercial criar nova versão. Falta a operação "desistir da alteração" (por exemplo, nova versão igual à aprovada, ou voltar ao estado anterior). |
-| Numeração `LAC-P-AAAA-NNNN` limitada a 9999/ano; reposição da sequência após restauro de backup | PE-103 / 5.B | PE-212 (runbook de restauro) | O `CHECK` recusa a proposta nº 10 000; o restauro tem de repor a sequência com margem. |
+| Numeração `LAC-P-AAAA-NNNN` limitada a 9999/ano | PE-103 / 5.B | — | O `CHECK` recusa a proposta nº 10 000. A reposição após restauro já existe (`restauro avancar`). |
 | Integração OIDC com o Entra | PE-008 | ADR-0001 aceite, consentimento M365 | |
 | `set_flag` genérico ainda aceita um só autor | PE-008 / PE-115 | — | Para a guardrail a regra das duas pessoas já está aplicada em `desligar_guardrail` (PE-115). Falta o mesmo para qualquer outra flag crítica, se vierem a existir. |
 | `lacatoni_app` com `LOGIN` e palavra-passe do cofre; app deixa de ligar como dona das tabelas | PE-008 | PE-127 (cofre), PE-125 (ambientes) | Hoje o papel é `NOLOGIN` e só serve para os testes de privilégios. |
@@ -82,6 +82,21 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Eventos `maquete_pedida`, `maquete_entregue`, `excecao_sage` | A projeção já os mapeia, mas ainda ninguém os emite (PE-110, PE-201). `skus_gerados` já é emitido (PE-114). |
 | Agendar `projetar_notificacoes` + `enviar_pendentes` | Falta o job periódico (fila já existe); chamar ambos num worker. Falhas ficam em `notificacao.erro`; após 5 tentativas deixa de tentar (falta alerta, PE-126). |
 | Destinatários | Papel (design, validador_sku) ou dono da proposta; a resolução de papel → endereços fica no adaptador. |
+
+### 3.00000000 PE-212 / PE-305 a PE-308
+
+| Item | Nota |
+| :--- | :--- |
+| PE-212 · produção | Scripts e [runbook](runbooks/PE-212-backup-restauro.md) prontos e PITR ensaiado numa base vazia. Falta: ligar o PITR no servidor real, escolher o destino das cópias, agendar (cron), alerta de arquivo parado e um restauro cronometrado com dados reais **por outra pessoa**. Obrigatório antes do piloto (PE-121). |
+| PE-212 · reconciliação Sage | A parte bidirecional e "a Bridge não duplica" só fecham com o PE-207. |
+| PE-305 · ecrã | Não há endpoint nem ecrã para carregar o CSV e confirmar o mapeamento (PE-303). |
+| PE-306 · isolamento | O processo do PDF corre sem credenciais no ambiente e com limites; o isolamento de utilizador e de rede é do deploy. |
+| PE-306 · texto invisível | Filtra branco, < 3 pt e fora da página. Texto branco sobre fundo escuro perde-se; o modo de render invisível não é detetado. |
+| PE-307 · adaptador real | Só existe o falso: depende da Q13. O teste de contrato dos dois adaptadores fica por fazer. |
+| PE-307 · pseudonimização | Só substitui nomes conhecidos, emails, IBAN, telefones e NIF. **Nomes desconhecidos em texto livre seguem em claro: resolver antes do shadow (PE-313).** |
+| PE-307 · retenção | `interpretacao` guarda dados pessoais; o apagamento aos 90 dias é o PE-311. |
+| PE-308 · molde | Não valida o tamanho por molde (o catálogo não tem essa relação). |
+| PE-307 / 308 · uso | Sem rotas nem UI, de propósito (shadow). |
 
 ### 3.0000000 PE-108 / PE-123 / PE-125 / PE-126 / PE-127
 

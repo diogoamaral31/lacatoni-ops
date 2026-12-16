@@ -1,0 +1,2 @@
+# scripts executados em Linux: nunca converter para CRLF
+*.sh text eol=lf

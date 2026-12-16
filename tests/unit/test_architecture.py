@@ -17,6 +17,8 @@ DEPENDENCIES: dict[str, set[str]] = {
     "web": {"comercial", "catalogo", "design", "comunicacao", "kpi", "sage", "pipeline"},
     "pipeline": {"comercial", "design"},   # vista operacional: estado, espera e limiares
     "kpi": {"comercial", "catalogo", "design"},   # só leitura, para o painel
+    "ingestao": {"comercial"},                    # extração determinística de anexos (F3)
+    "interpretacao": {"comercial", "catalogo", "ingestao"},   # porta do LLM e validação (F3)
 }
 SHARED = {"kernel", "platform"}  # qualquer módulo os pode usar; não dependem dos módulos
 
