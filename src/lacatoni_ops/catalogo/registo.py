@@ -187,6 +187,30 @@ def garantir_molde(conn: psycopg.Connection, pedido_id: int) -> str:
         return codigo
 
 
+def corrigir_pedido_artigo(conn: psycopg.Connection, pedido_id: int, *, prefixo: str | None = None,
+                           malha: str | None = None, molde: str | None = None) -> bool:
+    """Muda o prefixo, a malha ou o molde de um pedido de artigo (None = fica como está).
+    Devolve se mudou alguma coisa."""
+    atual = dados_pedido(conn, pedido_id)
+    mudou = False
+    for categoria, novo, antes in (("prefixo", prefixo, atual.prefixo), ("malha", malha, atual.malha),
+                                   ("molde", molde, atual.molde)):
+        if not novo or novo == antes:
+            continue
+        if novo not in valores_ativos(conn, categoria):
+            raise ValueError(f"{categoria} {novo!r} inexistente ou inativo no catálogo")
+        conn.execute(f"UPDATE pedido_artigo SET {categoria}_id = (SELECT id FROM {categoria}"  # noqa: S608
+                     " WHERE codigo = %s) WHERE id = %s", (novo, pedido_id))
+        mudou = True
+    return mudou
+
+
+def codigos_rejeitados(conn: psycopg.Connection, codigos: Iterable[str]) -> set[str]:
+    """Dos códigos dados, os que a guardrail já rejeitou: não se voltam a usar (PE-115)."""
+    return {str(r[0]) for r in conn.execute(
+        "SELECT codigo FROM sku WHERE codigo = ANY(%s) AND validacao = 'rejeitado'", (sorted(set(codigos)),))}
+
+
 # ---------------------------------------------------------------- guardrail (PE-115)
 class AcaoValidacao(StrEnum):
     APROVAR = "aprovado"

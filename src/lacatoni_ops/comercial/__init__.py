@@ -49,7 +49,12 @@ from .estados import (
     validar_transicao_versao,
 )
 from .eventos import emitir_evento
-from .geracao import ErrosGeracao, VerificacaoPendente, gerar_skus_da_versao
+from .geracao import (
+    ErrosGeracao,
+    VerificacaoPendente,
+    corrigir_artigo,
+    gerar_skus_da_versao,
+)
 from .personalizacoes import (
     Aviso,
     Divergencia,
@@ -98,7 +103,7 @@ from .servico import (
 __all__ = [
     "RespostaCliente", "ResultadoResposta", "TipoResposta", "VersaoNaoResolvida", "diff_para_decisao",
     "registar_resposta", "resolver_versao", "versao_anterior", "trocar_pedido_artigo",
-    "ErrosGeracao", "VerificacaoPendente", "gerar_skus_da_versao",
+    "ErrosGeracao", "VerificacaoPendente", "corrigir_artigo", "gerar_skus_da_versao",
     "carregar_factos_em_lote", "ConflitoEdicao", "abrir_edicao", "adicionar_grelha", "editar_linha", "remover_linha", "revisao_da_versao",
     "Aviso", "Divergencia", "ImportacaoInvalida", "PreVisualizacao", "PrecoRequerAprovacao",
     "PrecoSugerido", "RelatorioPersonalizacoes", "aplicar_preco_de_tabela", "definir_preco_linha",

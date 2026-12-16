@@ -217,6 +217,35 @@ def test_commercial_abandons_a_change_and_returns_to_the_approved_version(page: 
     expect(page.locator("#a-desist")).to_have_count(0)
 
 
+def test_a_rejected_sku_is_corrected_and_generated_again(page: Page, conn: psycopg.Connection) -> None:
+    row = conn.execute("SELECT p.id FROM proposta p JOIN proposta_versao v ON v.proposta_id = p.id"
+                       " JOIN proposta_linha l ON l.versao_id = v.id JOIN linha_sku ls ON ls.linha_id = l.id").fetchone()
+    assert row
+    pid = int(row[0])
+    entrar(page, "Paulo Validador")
+    page.locator('#nav a[href="#/skus"]').click()
+    page.locator("#main input[type=checkbox]").last.check()
+    page.locator('[data-a="rejeitado"]').click()
+    page.locator("#te").select_option("prefixo")
+    page.locator("#mo").fill("o prefixo é o do clube")
+    page.locator("#dialog #ok").click()
+    aviso(page, "Validação registada")
+    sair(page)
+
+    entrar(page, "Rui Comercial")
+    page.goto(f"/#/propostas/{pid}")
+    expect(page.locator("#main")).to_contain_text("o prefixo é o do clube")
+    page.locator("[data-corrigir]").click()
+    page.locator("#cx").select_option("LC")
+    page.locator("#dialog #ok").click()
+    aviso(page, "Artigo corrigido: gera os SKUs")
+    page.locator("#a-skus").click()
+    aviso(page, "SKUs gerados")
+    expect(page.locator("#main h1 .pill")).to_have_text("Aguarda validação SKU")
+    expect(page.locator("#main table")).to_contain_text("LC")
+    expect(page.locator("#main")).not_to_contain_text("o prefixo é o do clube")
+
+
 def test_administrator_creates_and_deactivates_a_user(page: Page) -> None:
     entrar(page, "Admin Lacatoni")
     page.locator('#nav a[href="#/utilizadores"]').click()

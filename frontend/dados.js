@@ -2,7 +2,7 @@
 // estado: feito | parcial | pendente | bloqueado
 window.ESTADO = {
   atualizado: "2026-12-16",
-  testes: 1016, cobertura: 92, migracoes: 19,
+  testes: 1151, cobertura: 92, migracoes: 21,
   tickets: [
     // S1
     ["S1 · Fundações", "PE-001", "Medir baselines dos KPIs no pico", "bloqueado", "Precisa da leitura do Sage e do pico (dez–jan)."],
@@ -22,7 +22,7 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-101", "Clientes e contactos", "feito", "Importação, contactos, domínios, 'pode aprovar'."],
     ["F1 · Propostas", "PE-102", "Catálogos de codificação", "feito", "Prefixo, molde, malha, cor, tamanho."],
     ["F1 · Propostas", "PE-103", "Modelo de proposta e versões", "feito", "Versões imutáveis, linhas, personalizações."],
-    ["F1 · Propostas", "PE-104", "Máquina de estados", "feito", "Estado da proposta derivado; cobertura 100 %."],
+    ["F1 · Propostas", "PE-104", "Máquina de estados", "feito", "Estado da proposta derivado; cobertura 100 %; uma alteração abandonada volta à versão aprovada."],
     ["F1 · Propostas", "PE-105", "Diff entre versões", "feito", "Motor, propriedade e visualização no editor, com a maquete."],
     ["F1 · Propostas", "PE-106", "Tabela de preços", "feito", "Importação tudo-ou-nada, vigências, teto de edição."],
     ["F1 · Propostas", "PE-107", "Editor de proposta", "parcial", "Grelha cor × tamanho, edição de linhas, diff e edição simultânea feitos; falta medir 10 linhas em ≤ 5 min com 2 comerciais."],
@@ -33,7 +33,7 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-112", "PDF da versão e envio", "parcial", "PDF, pré-visualização, envio idempotente; falta o adaptador Graph."],
     ["F1 · Propostas", "PE-113", "Registo da resposta do cliente", "feito", "C01, C02, C03; nunca aprovação parcial."],
     ["F1 · Propostas", "PE-114", "Gerador de SKU", "feito", "10 000 casos de propriedades; reutiliza vs colide."],
-    ["F1 · Propostas", "PE-115", "Guardrail de aprovação de SKUs", "feito", "Segregação, KN4, duas pessoas para desligar."],
+    ["F1 · Propostas", "PE-115", "Guardrail de aprovação de SKUs", "feito", "Segregação, KN4, duas pessoas para desligar; um SKU rejeitado é anulado e gera-se outro."],
     ["F1 · Propostas", "PE-116", "Validação de personalizações", "feito", "NOME/NUMC contra quantidades."],
     ["F1 · Propostas", "PE-117", "Canais e notificações", "parcial", "Portas, outbox, worker periódico com espera crescente e canal in-app; falta o adaptador Graph/email."],
     ["F1 · Propostas", "PE-118", "Instrumentação e painel de KPIs", "parcial", "Página de indicadores e baselines: KN2, KN4, KN7, KN8, KN9, KP4, KI3R, KI7, KI8; faltam os do Sage e o resto dos KI."],

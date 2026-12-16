@@ -52,6 +52,8 @@ from .registo import (
     carregar_catalogos,
     carregar_existentes,
     codigos_dos_niveis,
+    codigos_rejeitados,
+    corrigir_pedido_artigo,
     criterio_guardrail,
     dados_pedido,
     desligar_guardrail,
@@ -65,6 +67,7 @@ from .registo import (
 )
 
 __all__ = [
+    "codigos_rejeitados", "corrigir_pedido_artigo",
     "codigo_da_variante", "codigos_dos_skus", "definir_tamanhos_do_molde", "tamanhos_do_molde", "variantes_do_artigo",
     "atualizar_valor", "criar_valor", "listar_valores", "mudar_ativo",
     "FLAG_GUARDRAIL", "KN4", "AcaoValidacao", "Catalogos", "ConflitoCatalogo", "CriterioGuardrail", "DadosPedido", "dados_pedido",

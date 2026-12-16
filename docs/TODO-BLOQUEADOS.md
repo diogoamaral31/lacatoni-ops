@@ -33,7 +33,6 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Cliente sem código Sage não avança para `a_registar_sage` (A7) | PE-104 | PE-101, PE-201 | O estado derivado ainda não olha para `cliente.codigo_sage`; o bloqueio previsto é no enfileiramento (PE-201). |
 | Registar a resposta a partir do email (`registar_resposta`) | PE-113 | PE-117 (Graph), F4 (PE-401/402) | A ingestão já lê `In-Reply-To`/`References` e associa a mensagem à proposta; o registo da resposta continua manual, de propósito. |
 | `sku` e `pedido_artigo` são stubs (id, código, descrição) | PE-103 | PE-102, PE-109, PE-114 | Estender em expand/contract. O mesmo para `cliente` (PE-101), `interpretacao_id` (F3) e `preco_tabela_id` (PE-106): colunas sem FK por enquanto. |
-| **Lacuna na especificação:** como termina uma alteração pós-aprovação que o cliente abandona | PE-104 / C04 | Decisão de negócio | Se a N+1 fica `nao_aprovada` e o cliente desiste, a proposta fica em `em_preparacao` até o comercial criar nova versão. Falta a operação "desistir da alteração" (por exemplo, nova versão igual à aprovada, ou voltar ao estado anterior). |
 | Numeração `LAC-P-AAAA-NNNN` limitada a 9999/ano | PE-103 / 5.B | — | O `CHECK` recusa a proposta nº 10 000. A reposição após restauro já existe (`restauro avancar`). |
 | Login Microsoft contra o tenant real | PE-008 | Registo da aplicação no Entra | O código está feito e testado com um fornecedor falso. Sem certificado de cliente (usa segredo), sem limite de débito em `/api/auth/login` e sem terminar a sessão na Microsoft ao sair. |
 | `set_flag` genérico ainda aceita um só autor | PE-008 / PE-115 | — | Para a guardrail a regra das duas pessoas já está aplicada em `desligar_guardrail` (PE-115). Falta o mesmo para qualquer outra flag crítica, se vierem a existir. |
@@ -48,12 +47,11 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Item | Nota |
 | :--- | :--- |
 | Login | Microsoft (ADR-0001) quando `LACATONI_ENTRA_*` estiver definido; o de desenvolvimento (`X-Utilizador`, `LACATONI_DEV_LOGIN=1`) é recusado em produção. |
-| Editor | Falta "desistir da alteração" (C04). |
 | Enviar | Regista o envio com um Message-ID de desenvolvimento; o PDF e o email real são o PE-112. |
 | Gerar SKUs | `LACATONI_SAGE_VERIFICADO=1` por omissão (a verificação no Sage é do PE-201). |
 | Pesquisa de artigos | Cada pesquisa fica registada (é pré-condição do pedido de artigo novo): carregar em "Pesquisar" cria registo. O catálogo vem do Sage sincronizado; no seed há 4 artigos de exemplo. |
 | Maquetes | Upload em base64 por JSON (sem `python-multipart`); descarga sempre como anexo. Sem pré-visualização inline (por regra C21). |
-| Testes de browser | `tests/e2e/` (Chromium), no CI e com `docker compose --profile e2e run --rm e2e`. Cobrem a entrada (dev e Microsoft falso), o menu de cada papel, proposta e linha, maquete/troca/cancelamento, comparação entre versões e utilizadores. Ficam de fora: envio e resposta do cliente, SKUs, preços, catálogos, triagem (só se abre) e importação de CSV. |
+| Testes de browser | `tests/e2e/` (Chromium), no CI e com `docker compose --profile e2e run --rm e2e`. Cobrem a entrada (dev e Microsoft falso), o menu de cada papel, proposta e linha, maquete/troca/cancelamento, comparação entre versões, abandono de uma alteração, rejeição e correção de um SKU e utilizadores. Ficam de fora: envio e resposta do cliente, aprovação de SKUs, preços, catálogos, triagem (só se abre) e importação de CSV. |
 | Papéis | Só vê/edita o comercial dono; Design e validador veem todas. Gestão de utilizadores e catálogos na app. |
 
 ### 3.000 PE-110 (Design) e PE-118 (KPIs)
@@ -64,7 +62,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Fact `sem_maquete` | Só entra por `design.estado_proposta(...)`; `comercial.estado_proposta_db` continua a ignorá-lo se chamado diretamente. |
 | Tarefa de Design | Cancelar e trocar o artigo estão feitos. Cancelar a proposta cancela as tarefas dela e o Design é avisado. Anexos do briefing guardam só o hash: a ligação ao armazém (PE-111) fica ao chamador. Município (feriado) por configurar também afeta `tempo_em_design`. |
 | PE-118: fonte dos KPIs | As queries usam os factos imutáveis (versões enviadas/decididas, SKUs, evento `resposta_registada`), não só a tabela `evento`: os instantes `versao_enviada`/`versao_decidida` estão nas próprias versões. A tabela `evento` imutável e a emissão na mesma transação já existiam (PE-103/104). |
-| KPIs ainda sem query | KN1, KN5, KN6 (leitura diária do Sage com a conta só de leitura), KN3, KS1–KS7 (Bridge/Sage, PE-2xx), KI1, KI2, KI4, KI5, KI6, KI9 (golden set e LLM real, F3), KP1/KP2 (restauro, PE-212). KP3 sai do CI. KP4 tem a query `kp4_transicoes_sem_autor` mas não a execução diária agendada. A página lista-os em "Ainda por medir". |
+| KPIs ainda sem query | KN1, KN5, KN6 (leitura diária do Sage), KN3, KS1–KS7 (Bridge/Sage, PE-2xx), KI1, KI2, KI4, KI5, KI6, KI9 (golden set e LLM real, F3), KP1/KP2 (restauro, PE-212). KP3 sai do CI. KP4 tem a query `kp4_transicoes_sem_autor` mas não a execução diária agendada. A página lista-os em "Ainda por medir". |
 | KN2 | Mede só "aprovação → último SKU validado". O alvo "sem guardrail: p95 ≤ 1 min de relógio" não está separado (usa horas úteis para tudo); falta o corte por guardrail ligada/desligada. KN7 mede do `criada_em` da proposta (não do "primeiro pedido" no email, que só existirá com ingestão). KN8 parte do registo da resposta, não do instante do email. |
 | Painel | Há página (`#/kpis`) e registo de baselines; não há gate automático. Metas e janelas estão em `kpi.DEFINICOES`; baselines em `kpi_baseline` (imutável, nova linha por alteração; `valor=None` = não mensurável). O limite de Wilson está em `platform.estatistica`, mas só o KN4 o usa; os outros gates (KI) vêm com a F3. |
 
@@ -162,10 +160,12 @@ Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso
 | Item | Nota |
 | :--- | :--- |
 | Verificação no Sage antes de gerar (C11) | `gerar_skus_da_versao(..., verificacao_sage_ok=...)` recebe o resultado como parâmetro, porque `comercial` não pode importar `sage`. Quem orquestra (job, PE-201) tem de fazer a pesquisa no Sage e passar `False` se o Sage estiver offline: nesse caso lança `VerificacaoPendente` e não gera nada. |
-| Fluxo "corrigir" da guardrail (PE-115) | `CORRIGIR` aprova o SKU com a correção registada (motivo + tipo de erro; conta para o KN4 e reinicia o critério). `REJEITAR` devolve a proposta a `a_codificar` (fact `skus_rejeitados`), mas **ainda não existe** a operação de regenerar SKUs rejeitados nem substituí-los na linha (`linha_sku` é de escrita única). Decidir o procedimento com quem valida. |
+| SKU rejeitado (PE-115, **decidido 2026-12-16**) | `REJEITAR` devolve a proposta a `a_codificar`; o comercial corrige o pedido de artigo (prefixo, molde ou malha), os SKUs desse artigo saem das linhas e geram-se outros. O rejeitado fica anulado e o código não volta a ser usado. Erro de cor ou de tamanho: nova versão. `CORRIGIR` continua a aprovar o SKU com a correção registada. |
+| Rejeição sem aviso | Quem rejeita não faz chegar nenhuma notificação ao comercial: a proposta aparece em "A codificar" no pipeline. |
+| Rejeição por engano | Não se desfaz: o mesmo código é recusado. Se for preciso, acrescentar uma operação do validador para levantar a rejeição, com motivo. |
 | Critério para desligar a guardrail | Implementado como 200 nós de catálogo (`artigo_cor`) validados sem correção **e** 28 dias desde a última correção (ou desde o primeiro). Os números vêm do parecer A10; confirmar. `criterio_guardrail` só informa: `desligar_guardrail` não o exige, só as duas pessoas. |
 | Molde (Q4, **decidido: global**, ADR-0002) | Molde global com o número seguinte (`proximo_molde`, lock consultivo), atribuído na geração se o pedido não tiver molde. Se a resposta for "molde por cliente", só muda `proximo_molde` e `garantir_molde`. |
-| Prefixo XX | Vem do pedido de artigo (`prefixo_id`) ou, se faltar, do único `cliente_prefixo` do cliente. Com zero ou vários prefixos dá erro `sem_registo` e o comercial tem de escolher. Ainda não há ecrã nem comando para fixar o prefixo no pedido. |
+| Prefixo XX | Vem do pedido de artigo (`prefixo_id`) ou, se faltar, do único `cliente_prefixo` do cliente. O comercial pode fixar o do pedido em "Corrigir artigo" (versão aprovada). **Ainda não há ecrã para o prefixo de cada cliente** (PE-114). |
 | Cor da linha | A geração exige `proposta_linha.cor` com 4 caracteres (CCCC). Falta decidir como a UI (PE-107) recolhe as duas cores. |
 | `kn4` | Conta só SKUs com validação humana, por `gerado_em`; a janela é escolhida por quem consulta (painel, PE-118). |
 | Cobertura | `registo.py` 93 %, `gerador.py` 95 %, `geracao.py` 97 %. |
@@ -174,5 +174,4 @@ Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso
 
 - **`psycopg` bloqueado no Windows** pela política de controlo de aplicações (DLL do `pq`). Os testes correm em contentor: `docker compose --profile tests run --rm tests`. Como não há TI, aceitar o contentor como forma oficial de correr os testes localmente (ou desbloquear a DLL na política da máquina).
 - **Docker Desktop** tem de estar a correr para os testes.
-- O workflow de CI ([ci.yml](../.github/workflows/ci.yml)) corre no GitHub e, na última verificação, falhava no passo `pip-audit` (`pip` e `setuptools` antigos no runner). Atualizar os dois antes do `pip-audit` ainda está por fazer.
 - **Python no Windows:** `Path.write_text` usa cp1252 por omissão e corrompe acentos. Usar sempre `encoding="utf-8"` (ou bytes). Já aconteceu uma vez em `authz.py` e foi corrigido.

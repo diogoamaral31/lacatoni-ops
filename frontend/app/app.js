@@ -120,7 +120,7 @@ async function novaProposta() {
 
 function linhaHtml(l, edita) {
   const artigo = l.sku ? `<span class="mono">${esc(l.sku)}</span>`
-    : `<b>Artigo novo</b>: ${esc(l.artigo_novo)}${l.sku_gerado ? `<br><span class="mono small">${esc(l.sku_gerado)}</span>` : ""}`;
+    : `<b>Artigo novo</b>: ${esc(l.artigo_novo)}${l.sku_gerado ? `<br><span class="mono small">${esc(l.sku_gerado)}</span>` : ""}${l.sku_validacao === "rejeitado" ? ` <span class="pill bad">rejeitado</span><div class="small">${esc(l.sku_tipo_erro)}: ${esc(l.sku_motivo)}</div>` : ""}`;
   const pers = l.personalizacoes.length ? `<div class="small mut">${l.personalizacoes.map(p => esc(p.codigo + ": " + p.valor)).join(" · ")}</div>` : "";
   const preco = edita ? `<a href="#" class="ep" data-l="${l.id}">${eur(l.preco_unit)}</a>` : eur(l.preco_unit);
   const tag = l.preco_editado ? ' <span class="pill warn" title="preço editado à mão">editado</span>' : l.preco_tabela ? ' <span class="pill mut" title="preço de tabela">tabela</span>' : "";
@@ -146,6 +146,28 @@ function designHtml(d, edita) {
   return `<div class="card"><h2>Design</h2>${ts}${ps}</div>`;
 }
 
+// PE-115: artigos da versão aprovada que o comercial tem de corrigir (rejeitados, ou ainda sem SKU)
+function artigosACorrigir(d) {
+  const artigos = new Map();
+  for (const l of d.linhas) {
+    if (!l.pedido_artigo_id) continue;
+    if (l.sku_validacao === "rejeitado" || !l.sku_gerado) artigos.set(l.pedido_artigo_id, l);
+  }
+  return [...artigos.values()];
+}
+function corrigirDialog(id, vid, l) {
+  modal(`<h2>Corrigir artigo</h2><p class="sub">${esc(l.artigo_novo)}. Os SKUs rejeitados ficam anulados e geras outros. Se o erro é na cor ou no tamanho, cria antes uma nova versão.</p>
+    <div class="row"><div class="f"><label>Prefixo XX</label><select id="cx">${optCat("prefixo", 1)}</select></div><div class="f"><label>Molde</label><select id="co">${optCat("molde", 1)}</select></div><div class="f"><label>Malha</label><select id="cm">${optCat("malha", 1)}</select></div></div>
+    <p class="small mut">Vazio = fica como está (o prefixo vazio é o do cliente).</p>
+    <div class="row"><button class="btn p" id="ok">Corrigir</button><button class="btn" onclick="fechar()">Cancelar</button></div>`,
+  m => {
+    $("#cx", m).value = l.pedido.prefixo || ""; $("#co", m).value = l.pedido.molde || ""; $("#cm", m).value = l.pedido.malha || "";
+    $("#ok", m).onclick = () => agir(async () => {
+      await api(`/versoes/${vid}/artigos/${l.pedido_artigo_id}/corrigir`, {method: "POST", body: {prefixo: $("#cx", m).value || null, molde: $("#co", m).value || null, malha: $("#cm", m).value || null}});
+      fechar(); proposta(id); }, "Artigo corrigido: gera os SKUs");
+  });
+}
+
 async function proposta(id, versao) {
   clearInterval(POLL);
   const d = await api(`/propostas/${id}` + (versao ? `?versao=${versao}` : ""));
@@ -161,6 +183,7 @@ async function proposta(id, versao) {
     if (d.pode_desistir) acoes.push('<button class="btn" id="a-desist">Desistir da alteração</button>');
     if (d.estado !== "em_producao") acoes.push('<button class="btn d" id="a-canc">Cancelar</button>');
   }
+  const corrigir = d.e_dono && !d.cancelada && d.estado === "a_codificar" && v && v.id === ultima.id ? artigosACorrigir(d) : [];
   $("#main").innerHTML = `<a href="#/propostas" class="small mut">← Propostas</a>
     <div class="top"><div><h1><span class="mono">${esc(d.numero)}</span> ${pill(d.estado)}</h1><p class="sub">${esc(d.cliente)}${d.e_dono ? " · a tua proposta" : ""}</p>
     <div class="steps">${ORDEM.map((e, i) => `<span class="${d.estado === e ? "on" : i < idx ? "done" : ""}">${ESTADOS[e][0]}</span>`).join("")}</div></div><div class="row">${acoes.join("")}</div></div>
@@ -171,6 +194,7 @@ async function proposta(id, versao) {
         <div id="aviso-rev"></div>
         ${d.linhas.length ? `<table><tr><th>Artigo</th><th>Cor</th><th>Tam.</th><th class="num">Qtd</th><th class="num">Preço</th><th class="num">Subtotal</th>${edita ? "<th></th>" : ""}</tr>
         ${d.linhas.map(l => linhaHtml(l, edita)).join("")}<tr><td colspan="5" class="num"><b>Total</b></td><td class="num"><b>${eur(total)}</b></td>${edita ? "<td></td>" : ""}</tr></table>` : '<div class="empty">Sem linhas.</div>'}</div>
+      ${corrigir.length ? `<div class="card"><h2>Artigos por codificar</h2>${corrigir.map(l => `<button class="btn s" data-corrigir="${l.pedido_artigo_id}">Corrigir artigo: ${esc(l.artigo_novo)}</button>`).join(" ")}</div>` : ""}
       ${diffHtml(d.diff)}${designHtml(d, edita)}
     </div><div>
       <div class="card"><h2>Versões</h2>${d.versoes.map(x => `<div style="margin-bottom:8px">${pill(x.estado, VERSAO)} <b>v${x.n}</b> <span class="mut small">${eur(x.total)}</span>
@@ -205,6 +229,7 @@ async function proposta(id, versao) {
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/design/tarefas/${b.dataset.cancela}/cancelar`, {method: "POST", body: {motivo: $("#mc", m).value}}); fechar(); proposta(id); }, "Pedido cancelado"); }); });
   $$("[data-troca]").forEach(b => { b.onclick = () => modal('<h2>Trocar o artigo</h2><p class="sub">As linhas deste rascunho passam para o outro artigo novo e o Design recebe um pedido com o mesmo briefing.</p><div class="f"><label>ID do outro pedido de artigo novo</label><input id="pn" inputmode="numeric"></div><p class="small mut">Faz primeiro a pesquisa e o pedido em <a href="#/artigos" onclick="fechar()">Artigos</a>.</p><div class="row"><button class="btn p" id="ok">Trocar</button><button class="btn" onclick="fechar()">Voltar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { const r = await api(`/design/tarefas/${b.dataset.troca}/trocar-artigo`, {method: "POST", body: {pedido_artigo_id: +$("#pn", m).value, revisao: REV}}); REV = r.revisao; fechar(); proposta(id); }, "Artigo trocado"); }); });
+  $$("[data-corrigir]").forEach(b => { b.onclick = () => corrigirDialog(id, v.id, corrigir.find(l => l.pedido_artigo_id === +b.dataset.corrigir)); });
   $$(".dl").forEach(a => { a.onclick = e => { e.preventDefault(); descarregar(a.dataset.h, a.dataset.n); }; });
 }
 async function envioDialog(pid, vid) {

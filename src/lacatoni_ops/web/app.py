@@ -151,9 +151,12 @@ def nova_proposta(body: NovaProposta, conn: Conn, u: User) -> dict[str, Any]:
 def _linhas(conn: psycopg.Connection, versao_id: int) -> list[dict[str, Any]]:
     rows = conn.execute(
         "SELECT l.id, l.linha_key, l.cor, l.tamanho, l.qtd, l.preco_unit, l.preco_tabela_valor,"
-        " l.preco_editado_por, s.codigo, pa.id, pa.descricao, ss.codigo FROM proposta_linha l"
+        " l.preco_editado_por, s.codigo, pa.id, pa.descricao, ss.codigo, ss.validacao, ss.motivo_validacao,"
+        " ss.tipo_erro, px.codigo, ml.codigo, mo.codigo FROM proposta_linha l"
         " LEFT JOIN sku s ON s.id = l.sku_id LEFT JOIN pedido_artigo pa ON pa.id = l.pedido_artigo_id"
         " LEFT JOIN linha_sku ls ON ls.linha_id = l.id LEFT JOIN sku ss ON ss.id = ls.sku_id"
+        " LEFT JOIN prefixo px ON px.id = pa.prefixo_id LEFT JOIN malha ml ON ml.id = pa.malha_id"
+        " LEFT JOIN molde mo ON mo.id = pa.molde_id"
         " WHERE l.versao_id = %s ORDER BY l.ordem, l.id", (versao_id,)).fetchall()
     pers: dict[int, list[dict[str, str]]] = {}
     for lid, cod, val in conn.execute(
@@ -163,7 +166,9 @@ def _linhas(conn: psycopg.Connection, versao_id: int) -> list[dict[str, Any]]:
     return [{"id": r[0], "linha_key": r[1], "cor": r[2], "tamanho": r[3], "qtd": r[4],
              "preco_unit": str(r[5]), "preco_tabela": str(r[6]) if r[6] is not None else None,
              "preco_editado": r[7] is not None, "sku": r[8], "pedido_artigo_id": r[9],
-             "artigo_novo": r[10], "sku_gerado": r[11], "personalizacoes": pers.get(r[0], [])}
+             "artigo_novo": r[10], "sku_gerado": r[11], "sku_validacao": r[12], "sku_motivo": r[13],
+             "sku_tipo_erro": r[14], "pedido": {"prefixo": r[15], "malha": r[16], "molde": r[17]} if r[9] else None,
+             "personalizacoes": pers.get(r[0], [])}
             for r in rows]
 
 
@@ -472,6 +477,21 @@ def gerar_skus(vid: int, conn: Conn, u: User) -> dict[str, Any]:
     ok = os.environ.get("LACATONI_SAGE_VERIFICADO", "1") == "1"
     ids = com.gerar_skus_da_versao(conn, versao_id=vid, verificacao_sage_ok=ok)
     return {"skus": len(ids), "estado": des.estado_proposta(conn, pid).value}
+
+
+class CorrigirArtigo(BaseModel):
+    prefixo: str | None = Field(default=None, max_length=8)
+    malha: str | None = Field(default=None, max_length=8)
+    molde: str | None = Field(default=None, max_length=8)
+
+
+@router.post("/versoes/{vid}/artigos/{pedido_id}/corrigir")
+def corrigir_artigo(vid: int, pedido_id: int, body: CorrigirArtigo, conn: Conn, u: User) -> dict[str, Any]:
+    pid, _, _ = _versao_info(conn, vid)
+    _proposta_ou_404(conn, u, pid)
+    n = com.corrigir_artigo(conn, versao_id=vid, pedido_artigo_id=pedido_id, autor=u,
+                            prefixo=body.prefixo, malha=body.malha, molde=body.molde)
+    return {"estado": des.estado_proposta(conn, pid).value, "desligados": n}
 
 
 # ------------------------------------------------------------------ artigos
