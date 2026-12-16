@@ -1,8 +1,8 @@
 """API HTTP da app (JSON) e servidor do front-end. Fina por desenho: autoriza, converte erros em
 códigos HTTP e delega nos serviços dos módulos.
 
-Login de desenvolvimento: cabeçalho `X-Utilizador: <id>`. Em produção entra o SSO do ADR-0001
-(ainda por aceitar): este mecanismo só se ativa com LACATONI_DEV_LOGIN=1."""
+Login com a conta Microsoft (ADR-0001, ver `auth`). O cabeçalho `X-Utilizador: <id>` é só de
+desenvolvimento e só se aceita com LACATONI_DEV_LOGIN=1."""
 from __future__ import annotations
 
 import base64
@@ -53,7 +53,7 @@ from lacatoni_ops.platform.storage import (
     cabecalhos_descarga,
 )
 
-from . import admin, correio
+from . import admin, auth, correio
 from .comum import Conn, User
 from .comum import proposta_ou_404 as _proposta_ou_404
 from .comum import url_da_base as _url
@@ -764,6 +764,7 @@ def criar_app() -> FastAPI:
     app.include_router(router)
     app.include_router(correio.router)
     app.include_router(admin.router)
+    app.include_router(auth.router)
     configurar_logging()
 
     @app.middleware("http")

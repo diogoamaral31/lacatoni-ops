@@ -111,6 +111,9 @@ def atualizar(conn: psycopg.Connection, *, utilizador_id: int, autor: Utilizador
                      (novo_nome, ativo, utilizador_id))
         if novos is not None:
             _gravar_papeis(conn, utilizador_id, novos)
+        if ativo is False:  # as sessões acabam e a conta Microsoft volta a ligar-se ao reativar
+            conn.execute("DELETE FROM sessao WHERE utilizador_id = %s", (utilizador_id,))
+            conn.execute("UPDATE utilizador SET entra_oid = NULL WHERE id = %s", (utilizador_id,))
         registar(conn, utilizador_id=autor.id, acao="utilizador_alterado", objeto_tipo="utilizador",
                  objeto_id=utilizador_id,
                  dados={"antes": {"ativo": antes.ativo, "papeis": list(antes.papeis)},

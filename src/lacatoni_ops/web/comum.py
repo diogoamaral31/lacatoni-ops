@@ -6,10 +6,12 @@ from collections.abc import Iterator
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 
 from lacatoni_ops.platform.authz import Papel, Utilizador, pode_ver_proposta
 from lacatoni_ops.platform.db import database_url
+from lacatoni_ops.platform.segredos import em_producao
+from lacatoni_ops.platform.sessoes import utilizador_da_sessao
 
 
 def url_da_base() -> str:
@@ -24,17 +26,39 @@ def get_conn() -> Iterator[psycopg.Connection]:
 Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 
 
-def get_user(conn: Conn, x_utilizador: Annotated[str | None, Header()] = None) -> Utilizador:
-    if os.environ.get("LACATONI_DEV_LOGIN") != "1":
-        raise HTTPException(401, "autenticação SSO ainda não disponível (ADR-0001)")
-    if not x_utilizador or not x_utilizador.isdigit():
-        raise HTTPException(401, "sem sessão")
-    row = conn.execute("SELECT id, ativo FROM utilizador WHERE id = %s", (int(x_utilizador),)).fetchone()
+def cookie_seguro() -> bool:
+    return em_producao() or os.environ.get("LACATONI_ENTRA_REDIRECT_URI", "").startswith("https://")
+
+
+def nome_do_cookie() -> str:
+    # o prefixo __Host- impede que um subdomínio escreva o cookie da sessão
+    return "__Host-lacatoni_sessao" if cookie_seguro() else "lacatoni_sessao"
+
+
+def exigir_cabecalho_da_app(request: Request) -> None:
+    """Contra pedidos forjados por outros sites: um formulário não consegue pôr este cabeçalho."""
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-requested-with") != "lacatoni":
+        raise HTTPException(403, "pedido sem o cabeçalho da app")
+
+
+def _utilizador(conn: psycopg.Connection, uid: int) -> Utilizador:
+    row = conn.execute("SELECT id, ativo FROM utilizador WHERE id = %s", (uid,)).fetchone()
     if row is None or not row[1]:
         raise HTTPException(401, "utilizador inválido")
     papeis = frozenset(Papel(r[0]) for r in conn.execute(
         "SELECT papel FROM utilizador_papel WHERE utilizador_id = %s", (row[0],)))
     return Utilizador(int(row[0]), papeis)
+
+
+def get_user(conn: Conn, request: Request, x_utilizador: Annotated[str | None, Header()] = None) -> Utilizador:
+    """A sessão do login Microsoft; em desenvolvimento, também o cabeçalho `X-Utilizador`."""
+    token = request.cookies.get(nome_do_cookie())
+    if token and (uid := utilizador_da_sessao(conn, token)) is not None:
+        exigir_cabecalho_da_app(request)
+        return _utilizador(conn, uid)
+    if os.environ.get("LACATONI_DEV_LOGIN") != "1" or not x_utilizador or not x_utilizador.isdigit():
+        raise HTTPException(401, "sem sessão")
+    return _utilizador(conn, int(x_utilizador))
 
 
 User = Annotated[Utilizador, Depends(get_user)]

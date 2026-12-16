@@ -1,6 +1,6 @@
 # ADR-0001 · Método de login (PE-008)
 
-- **Estado:** Proposto · 2026-12-09 · Decisores: Diogo Amaral (a confirmar)
+- **Estado:** Aceite e implementado · proposto a 2026-12-09, aceite a 2026-12-16 · Decisor: Diogo Amaral
 - **Contexto:** a Lacatoni já usa Microsoft 365 (P8). Precisa de MFA e de revogação central.
 - **Decisão:** SSO por OpenID Connect com Microsoft Entra ID; MFA imposto por acesso condicional
   no tenant. A app não guarda palavras-passe. Os papéis (`utilizador_papel`) são geridos na app,
@@ -10,4 +10,7 @@
 - **Consequências:** depende do consentimento do administrador M365 (o mesmo pedido do PE-003);
   um utilizador desativado no Entra perde o acesso no próximo token; `utilizador.ativo` cobre o
   caso de querermos cortar o acesso só à app.
-- **Por fazer:** a integração OIDC propriamente dita entra com o primeiro endpoint web (PE-107).
+- **Implementação:** código de autorização com PKCE (`platform/oidc.py`), sessões no servidor (10 h) e ligação da conta pelo
+  `oid` no primeiro login (`platform/sessoes.py`). Não há criação automática de utilizadores. Testado só contra um
+  fornecedor falso: **falta validar com o tenant real**.
+- **Por decidir:** o cliente autentica-se com segredo; passar a certificado exige mudar a troca do código.

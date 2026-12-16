@@ -14,7 +14,6 @@
 | Q8: modelo comum de CSV dos clientes | Comerciais | PE-305 | Por omissão: mapeamento de colunas por cliente. |
 | Q13: responsável pelo tratamento e fornecedor do LLM (D16) | Lacatoni (RGPD) | PE-313, PE-310 e o arranque do shadow (F3) | Sem resposta o shadow não arranca. Condições mínimas em 5.D. Dossier pronto para o responsável: [DOSSIER-Q13-RGPD-LLM.md](DOSSIER-Q13-RGPD-LLM.md). |
 | Q14: volume de emails fora do pico | Diogo | PE-001, PE-310 | Medir na S1. |
-| Confirmação do ADR-0001 (login SSO com Entra) | Diogo | Primeiro endpoint web (PE-107) | Aceitar ou propor alternativa. |
 
 ## 2. Esperar pelo fim do pico (dez–jan)
 
@@ -39,7 +38,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | `sku` e `pedido_artigo` são stubs (id, código, descrição) | PE-103 | PE-102, PE-109, PE-114 | Estender em expand/contract. O mesmo para `cliente` (PE-101), `interpretacao_id` (F3) e `preco_tabela_id` (PE-106): colunas sem FK por enquanto. |
 | **Lacuna na especificação:** como termina uma alteração pós-aprovação que o cliente abandona | PE-104 / C04 | Decisão de negócio | Se a N+1 fica `nao_aprovada` e o cliente desiste, a proposta fica em `em_preparacao` até o comercial criar nova versão. Falta a operação "desistir da alteração" (por exemplo, nova versão igual à aprovada, ou voltar ao estado anterior). |
 | Numeração `LAC-P-AAAA-NNNN` limitada a 9999/ano | PE-103 / 5.B | — | O `CHECK` recusa a proposta nº 10 000. A reposição após restauro já existe (`restauro avancar`). |
-| Integração OIDC com o Entra | PE-008 | ADR-0001 aceite, consentimento M365 | |
+| Login Microsoft contra o tenant real | PE-008 | Registo da aplicação no Entra | O código está feito e testado com um fornecedor falso. Sem certificado de cliente (usa segredo), sem limite de débito em `/api/auth/login` e sem terminar a sessão na Microsoft ao sair. |
 | `set_flag` genérico ainda aceita um só autor | PE-008 / PE-115 | — | Para a guardrail a regra das duas pessoas já está aplicada em `desligar_guardrail` (PE-115). Falta o mesmo para qualquer outra flag crítica, se vierem a existir. |
 | `lacatoni_app` com `LOGIN` e palavra-passe do cofre; app deixa de ligar como dona das tabelas | PE-008 | PE-127 (cofre), PE-125 (ambientes) | Hoje o papel é `NOLOGIN` e só serve para os testes de privilégios. |
 | Hash encadeado e cópia WORM da auditoria dos eventos críticos | PE-008 / 5.E | PE-118, PE-125 | |
@@ -51,7 +50,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 
 | Item | Nota |
 | :--- | :--- |
-| Login | Só o de desenvolvimento (`X-Utilizador`, ligado por `LACATONI_DEV_LOGIN=1`). Sem a variável a API devolve 401. SSO: ADR-0001. Sem isto **não pôr a app acessível fora da máquina**. |
+| Login | Microsoft (ADR-0001) quando `LACATONI_ENTRA_*` estiver definido; o de desenvolvimento (`X-Utilizador`, `LACATONI_DEV_LOGIN=1`) é recusado em produção. |
 | Editor | Falta grelha cor × tamanho, apagar/editar linhas, edição simultânea detetada (PE-107 pede-o), "desistir da alteração" (C04). Linha nova usa `linha_key` por timestamp. |
 | Enviar | Regista o envio com um Message-ID de desenvolvimento; o PDF e o email real são o PE-112. |
 | Gerar SKUs | `LACATONI_SAGE_VERIFICADO=1` por omissão (a verificação no Sage é do PE-201). |

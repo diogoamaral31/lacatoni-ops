@@ -18,7 +18,7 @@ const pill = (e, m = ESTADOS) => { const [t, c] = m[e] || [e, ""]; return `<span
 async function api(path, opts = {}) {
   const r = await fetch("/api" + path, {
     method: opts.method || "GET",
-    headers: {"Content-Type": "application/json", ...(ME ? {"X-Utilizador": ME.id} : {})},
+    headers: {"Content-Type": "application/json", "X-Requested-With": "lacatoni", ...(ME ? {"X-Utilizador": ME.id} : {})},
     body: opts.body ? JSON.stringify(opts.body) : undefined});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -42,20 +42,25 @@ const pode = a => ME.pode.includes(a), papel = p => ME.papeis.includes(p);
 const optCat = (k, vazio) => (vazio ? '<option value="">—</option>' : "") + CAT[k].map(c => `<option value="${esc(c.codigo)}">${esc(c.codigo)} · ${esc(c.nome)}</option>`).join("");
 
 // ------------------------------------------------------------ sessão
+const ERROS_DE_LOGIN = {
+  "sem-acesso": "A tua conta Microsoft não tem acesso a esta app. Pede a um administrador que te crie como utilizador.",
+  "recusado": "Não foi possível confirmar a tua conta. Tenta outra vez."};
 async function entrar() {
   const id = localStorage.getItem("uid");
-  if (id) {
-    ME = {id};
-    try { ME = await api("/me"); return arrancar(); } catch { localStorage.removeItem("uid"); ME = null; }
-  }
-  let us = [];
-  try { us = await api("/dev/utilizadores"); } catch { /* sem login de desenvolvimento */ }
+  ME = id ? {id} : null;                       // sem uid, vale a sessão do login Microsoft (cookie)
+  try { ME = await api("/me"); return arrancar(); } catch { localStorage.removeItem("uid"); ME = null; }
+  let como = {sso: false, dev: false}, us = [];
+  try { como = await api("/auth/estado"); if (como.dev) us = await api("/dev/utilizadores"); } catch { /* o ecrã diz que não há login */ }
+  const erro = ERROS_DE_LOGIN[new URLSearchParams(location.search).get("erro")];
   $("#login").hidden = false; $("#shell").hidden = true;
   $("#login").innerHTML = `<h1>Lacatoni · Pré-encomenda</h1>
-    <p class="sub">Ambiente de desenvolvimento: escolhe com quem queres entrar. O login real (SSO) vem depois.</p>
+    ${erro ? `<p class="sub" id="erro-login">${esc(erro)}</p>` : ""}
+    ${como.sso ? '<p><a class="btn p" id="entrar-ms" href="/api/auth/login">Entrar com Microsoft</a></p>' : ""}
+    ${!como.sso && !como.dev ? '<p class="empty">O login ainda não está configurado.</p>' : ""}
+    ${como.dev ? `<p class="sub">Ambiente de desenvolvimento: escolhe com quem queres entrar.</p>
     <div class="users">${us.map(u => `<button class="user" data-id="${u.id}"><b>${esc(u.nome)}</b>
     <div class="mut small">${esc(u.papeis.join(", ") || "sem papel")}</div></button>`).join("") ||
-    '<p class="empty">Sem utilizadores. Corre o seed (scripts/seed_demo.py).</p>'}</div>`;
+    '<p class="empty">Sem utilizadores. Corre o seed (scripts/seed_demo.py).</p>'}</div>` : ""}`;
   $$(".user").forEach(b => b.onclick = () => { localStorage.setItem("uid", b.dataset.id); entrar(); });
 }
 async function arrancar() {
@@ -66,7 +71,8 @@ async function arrancar() {
     ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/utilizadores", "Utilizadores", () => pode("gerir_utilizadores")], ["#/kpis", "KPIs", () => true], ["#/notificacoes", "Notificações", () => true]];
   $("#nav").innerHTML = nav.filter(n => n[2]()).map(n => `<a href="${n[0]}" data-h="${n[0]}">${n[1]}</a>`).join("");
   $("#me").innerHTML = `<b>${esc(ME.nome)}</b><small>${esc(ME.papeis.join(", "))}</small><a href="#" id="sair" class="small">Terminar sessão</a>`;
-  $("#sair").onclick = e => { e.preventDefault(); localStorage.removeItem("uid"); location.hash = ""; location.reload(); };
+  $("#sair").onclick = async e => { e.preventDefault(); localStorage.removeItem("uid");
+    try { await api("/auth/sair", {method: "POST"}); } finally { location.href = "/"; } };
   rota();
 }
 window.addEventListener("hashchange", () => { if (ME && ME.nome) rota(); });
