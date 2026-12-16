@@ -25,6 +25,7 @@ from lacatoni_ops.comercial import (
     versao_anterior,
 )
 from lacatoni_ops.comercial import cancelar_proposta as cancelar_proposta_comercial
+from lacatoni_ops.comercial import desistir_alteracao as desistir_alteracao_comercial
 from lacatoni_ops.comercial import estado_proposta as estado_de_factos
 from lacatoni_ops.platform.authz import Acao, Utilizador, exigir, exigir_dono
 from lacatoni_ops.platform.calendario import horas_uteis_entre
@@ -170,6 +171,59 @@ def cancelar_proposta(conn: psycopg.Connection, *, proposta_id: int, motivo: str
         for (tid,) in conn.execute("SELECT id FROM design_tarefa WHERE proposta_id = %s AND estado <> 'cancelada'"
                                    " ORDER BY id", (proposta_id,)).fetchall():
             cancelar_tarefa(conn, tarefa_id=tid, motivo=f"proposta cancelada: {motivo.strip()}", autor=autor)
+
+
+def desistir_alteracao(conn: psycopg.Connection, *, proposta_id: int, motivo: str, autor: Utilizador) -> None:
+    """Abandona a alteração (C04) e repõe o Design como estava na versão aprovada: os pedidos de
+    artigos que só a alteração tinha são cancelados, e as maquetes que ela mudou voltam à que o cliente
+    aprovou."""
+    with conn.transaction():
+        abandonadas = desistir_alteracao_comercial(conn, proposta_id=proposta_id, motivo=motivo, autor=autor)
+        row = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s AND estado = 'aprovada'",
+                           (proposta_id,)).fetchone()
+        if row is None:
+            raise RuntimeError(f"proposta {proposta_id}: a versão aprovada desapareceu")
+        aprovada = int(row[0])
+        razao = f"alteração abandonada: {motivo.strip()}"
+        da_aprovada = set(_artigos_novos_da_versao(conn, aprovada))
+        so_da_alteracao = {p for v in abandonadas for p in _artigos_novos_da_versao(conn, v)} - da_aprovada
+        for (tid,) in conn.execute("SELECT id FROM design_tarefa WHERE proposta_id = %s AND estado <> 'cancelada'"
+                                   " AND pedido_artigo_id = ANY(%s) ORDER BY id",
+                                   (proposta_id, sorted(so_da_alteracao))).fetchall():
+            cancelar_tarefa(conn, tarefa_id=tid, motivo=razao, autor=autor)
+        for pedido, maquete in sorted(maquetes_da_versao(conn, aprovada).items()):
+            _repor_maquete(conn, proposta_id=proposta_id, pedido_artigo_id=pedido, maquete_id=maquete,
+                           motivo=razao, autor=autor)
+
+
+def _repor_maquete(conn: psycopg.Connection, *, proposta_id: int, pedido_artigo_id: int, maquete_id: int,
+                   motivo: str, autor: Utilizador) -> None:
+    """Deixa o artigo com uma tarefa viva cuja maquete é a aprovada. Maquetes e pedidos de alteração são
+    imutáveis: se a tarefa mudou, cancela-se (o Design é avisado) e abre-se outra já entregue."""
+    viva = conn.execute("SELECT id, estado FROM design_tarefa WHERE proposta_id = %s AND pedido_artigo_id = %s"
+                        " AND estado <> 'cancelada' FOR UPDATE", (proposta_id, pedido_artigo_id)).fetchone()
+    aprovada = conn.execute("SELECT tarefa_id, hash, nome, entregue_por, entregue_em FROM maquete WHERE id = %s",
+                            (maquete_id,)).fetchone()
+    if aprovada is None:
+        raise RuntimeError(f"maquete {maquete_id} desapareceu")
+    origem, hash_, nome, entregue_por, entregue_em = aprovada
+    if viva and viva[1] == "entregue":
+        atual = conn.execute("SELECT hash FROM maquete WHERE tarefa_id = %s ORDER BY n DESC LIMIT 1",
+                             (viva[0],)).fetchone()
+        if atual and atual[0] == hash_:
+            return
+    if viva:
+        cancelar_tarefa(conn, tarefa_id=viva[0], motivo=motivo, autor=autor)
+    nova = conn.execute(
+        "INSERT INTO design_tarefa (proposta_id, pedido_artigo_id, briefing, prazo, responsavel_id, criada_por,"
+        " estado) SELECT proposta_id, %s, briefing, prazo, responsavel_id, %s, 'entregue' FROM design_tarefa"
+        " WHERE id = %s RETURNING id", (pedido_artigo_id, autor.id, origem)).fetchone()
+    if nova is None:
+        raise RuntimeError("falha ao repor a tarefa de Design")
+    conn.execute("INSERT INTO design_anexo (tarefa_id, hash, nome) SELECT %s, hash, nome FROM design_anexo"
+                 " WHERE tarefa_id = %s", (nova[0], origem))
+    conn.execute("INSERT INTO maquete (tarefa_id, n, hash, nome, entregue_por, entregue_em)"
+                 " VALUES (%s, 1, %s, %s, %s, %s)", (nova[0], hash_, nome, entregue_por, entregue_em))
 
 
 def trocar_artigo(conn: psycopg.Connection, *, tarefa_id: int, pedido_artigo_id: int, revisao: str,
@@ -338,7 +392,7 @@ def tempo_em_design(conn: psycopg.Connection, tarefa_id: int, ate: datetime | No
     return total
 
 
-__all__ = ["cancelar_proposta", "cancelar_tarefa", "diff_para_decisao", "trocar_artigo", "Anexo", "MaqueteInfo", "MaquetePendente", "maquetes_vigentes", "atribuir_responsavel", "criar_tarefa",
+__all__ = ["cancelar_proposta", "cancelar_tarefa", "desistir_alteracao", "diff_para_decisao", "trocar_artigo", "Anexo", "MaqueteInfo", "MaquetePendente", "maquetes_vigentes", "atribuir_responsavel", "criar_tarefa",
            "entregar_maquete", "enviar_versao_com_maquetes", "estado_proposta", "maquete_vigente",
            "maquetes_da_versao", "pedir_alteracao_maquete", "sem_maquete", "tempo_em_design"]
 

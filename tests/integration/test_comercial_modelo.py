@@ -30,11 +30,12 @@ def _versao(conn: psycopg.Connection, pid: int, n: int = 1, estado: str = "rascu
     decidida = estado in ("aprovada", "nao_aprovada", "substituida")
     row = conn.execute(
         "INSERT INTO proposta_versao (proposta_id, n, estado, enviada_por, enviada_em,"
-        " decidida_por, decidida_em, evidencia, aa) VALUES (%s,%s,%s,%s,"
-        " CASE WHEN %s THEN now() END, %s, CASE WHEN %s THEN now() END, %s, %s) RETURNING id",
+        " decidida_por, decidida_em, evidencia, aa, desistida_em) VALUES (%s,%s,%s,%s,"
+        " CASE WHEN %s THEN now() END, %s, CASE WHEN %s THEN now() END, %s, %s,"
+        " CASE WHEN %s THEN now() END) RETURNING id",
         (pid, n, estado, user if estado != "rascunho" else None, estado != "rascunho",
          user if decidida else None, decidida, "nota" if decidida else None,
-         "26" if estado in ("aprovada", "substituida") else None)).fetchone()
+         "26" if estado in ("aprovada", "substituida") else None, estado == "desistida")).fetchone()
     assert row
     return int(row[0])
 
@@ -208,9 +209,10 @@ def test_db_version_transitions_match_the_python_table(conn: psycopg.Connection)
                     " decidida_por=COALESCE(decidida_por, %s), decidida_em=COALESCE(decidida_em,"
                     " CASE WHEN %s THEN now() END), evidencia=COALESCE(evidencia,"
                     " CASE WHEN %s THEN 'e' END),"
-                    " aa=CASE WHEN %s IN ('aprovada','substituida') THEN '26' END WHERE id=%s",
+                    " aa=CASE WHEN %s IN ('aprovada','substituida') THEN '26' END,"
+                    " desistida_em=CASE WHEN %s = 'desistida' THEN now() END WHERE id=%s",
                     (para.value, uid if enviada else None, uid if decidida else None,
-                     decidida, decidida, para.value, vid))
+                     decidida, decidida, para.value, para.value, vid))
             aceite = True
         except (psycopg.errors.RaiseException, psycopg.errors.CheckViolation):
             aceite = False

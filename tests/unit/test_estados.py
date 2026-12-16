@@ -19,13 +19,15 @@ from lacatoni_ops.comercial import (
     estado_proposta,
     politica_comando_em_voo,
     tipo_versao,
+    validar_regresso,
     validar_transicao_proposta,
     validar_transicao_versao,
 )
 
 # Tabelas esperadas, escritas à mão a partir da arquitetura 3.2 (independentes da implementação).
 VERSAO_OK = {(EV.RASCUNHO, EV.PENDENTE), (EV.PENDENTE, EV.APROVADA),
-             (EV.PENDENTE, EV.NAO_APROVADA), (EV.APROVADA, EV.SUBSTITUIDA)}
+             (EV.PENDENTE, EV.NAO_APROVADA), (EV.APROVADA, EV.SUBSTITUIDA),
+             (EV.RASCUNHO, EV.DESISTIDA), (EV.PENDENTE, EV.DESISTIDA)}
 
 PRE_PRODUCAO = [EP.EM_PREPARACAO, EP.AGUARDA_DESIGN, EP.AGUARDA_CLIENTE, EP.A_CODIFICAR,
                 EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE, EP.ERRO_SAGE, EP.REGISTADA]
@@ -38,6 +40,7 @@ PROPOSTA_OK = {
     (EP.AGUARDA_VALIDACAO_SKU, EP.A_CODIFICAR), (EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE),
     (EP.A_REGISTAR_SAGE, EP.REGISTADA), (EP.A_REGISTAR_SAGE, EP.ERRO_SAGE),
     (EP.A_REGISTAR_SAGE, EP.EM_PREPARACAO),
+    (EP.A_CODIFICAR, EP.EM_PREPARACAO), (EP.AGUARDA_VALIDACAO_SKU, EP.EM_PREPARACAO),
     (EP.ERRO_SAGE, EP.A_REGISTAR_SAGE), (EP.ERRO_SAGE, EP.EM_PREPARACAO),
     (EP.REGISTADA, EP.EM_PRODUCAO), (EP.REGISTADA, EP.EM_PREPARACAO),
     (EP.EM_PRODUCAO, EP.EM_PREPARACAO),
@@ -148,3 +151,17 @@ def test_in_flight_command_policy(estado: str, politica: PoliticaComando) -> Non
 def test_unknown_command_state_is_an_error() -> None:
     with pytest.raises(ValueError, match="desconhecido"):
         politica_comando_em_voo("XPTO")
+
+
+ALTERACAO_ABERTA = {EP.EM_PREPARACAO, EP.AGUARDA_DESIGN, EP.AGUARDA_CLIENTE}
+COM_APROVADA = {EP.A_CODIFICAR, EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE, EP.ERRO_SAGE, EP.REGISTADA,
+                EP.EM_PRODUCAO}
+
+
+@pytest.mark.parametrize(("de", "para"), list(product(EP, EP)))
+def test_going_back_from_an_abandoned_alteration_is_its_own_table(de: EP, para: EP) -> None:
+    if de in ALTERACAO_ABERTA and para in COM_APROVADA:
+        validar_regresso(de, para)
+    else:
+        with pytest.raises(TransicaoInvalida):
+            validar_regresso(de, para)

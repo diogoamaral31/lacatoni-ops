@@ -195,11 +195,14 @@ stateDiagram-v2
   em_producao --> em_preparacao: alteração pós-aprovação (C04)
   a_registar_sage --> em_preparacao: alteração pós-aprovação (C04)
   erro_sage --> em_preparacao: alteração pós-aprovação (C04)
+  a_codificar --> em_preparacao: alteração pós-aprovação (C04)
+  aguarda_validacao_sku --> em_preparacao: alteração pós-aprovação (C04)
 ```
 
 **Regras:**
 - Há **uma única tabela de transições**, testada de forma exaustiva: qualquer combinação não prevista é recusada. A `cancelada` pode vir de qualquer estado anterior a `em_producao`; depois, é uma decisão da produção.
 - Numa alteração pós-aprovação (C04), a versão aprovada continua a ser a vigente no Sage **até a N+1 ser aprovada**. Os comandos da versão anterior ainda `PENDENTE` são cancelados; os `EXECUTANDO` ou `INCERTO` esperam pelo resultado antes de qualquer novo comando.
+- Se o cliente **abandona** uma alteração pós-aprovação, as versões dela ficam `desistida` (as recusadas só marcadas) e a proposta volta ao estado da versão aprovada. É a única operação que sai de uma versão em preparação para esse estado.
 - Só as transições de decisão (aprovar, rejeitar, cancelar, validar SKU) exigem um humano. `registada`, `erro_sage` e `em_producao` resultam de eventos do sistema; cada uma deixa um evento, sem autor humano.
 
 ### 3.3 Regra de codificação (SKU)

@@ -67,7 +67,10 @@ def resolver_versao(conn: psycopg.Connection, proposta_id: int, in_reply_to: str
 def versao_anterior(conn: psycopg.Connection, versao_id: int) -> int | None:
     row = conn.execute(
         "SELECT a.id FROM proposta_versao v JOIN proposta_versao a"
-        " ON a.proposta_id = v.proposta_id AND a.n = v.n - 1 WHERE v.id = %s", (versao_id,)).fetchone()
+        " ON a.proposta_id = v.proposta_id AND a.n < v.n"
+        # uma alteração abandonada não conta como "anterior" das versões que vieram depois dela
+        " AND (a.desistida_em IS NULL OR v.desistida_em IS NOT NULL)"
+        " WHERE v.id = %s ORDER BY a.n DESC LIMIT 1", (versao_id,)).fetchone()
     return int(row[0]) if row else None
 
 

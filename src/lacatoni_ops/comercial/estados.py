@@ -20,6 +20,7 @@ class EstadoVersao(StrEnum):
     APROVADA = "aprovada"
     NAO_APROVADA = "nao_aprovada"
     SUBSTITUIDA = "substituida"
+    DESISTIDA = "desistida"          # parte de uma alteração que o cliente abandonou (C04)
 
 
 EV = EstadoVersao
@@ -28,6 +29,8 @@ TRANSICOES_VERSAO: frozenset[tuple[EstadoVersao, EstadoVersao]] = frozenset({
     (EV.PENDENTE, EV.APROVADA),
     (EV.PENDENTE, EV.NAO_APROVADA),
     (EV.APROVADA, EV.SUBSTITUIDA),
+    (EV.RASCUNHO, EV.DESISTIDA),
+    (EV.PENDENTE, EV.DESISTIDA),
 })
 ESTADOS_DECIDIDOS = frozenset({EV.APROVADA, EV.NAO_APROVADA, EV.SUBSTITUIDA})
 
@@ -78,6 +81,8 @@ TRANSICOES_PROPOSTA: frozenset[tuple[EstadoProposta, EstadoProposta]] = frozense
     (EP.AGUARDA_CLIENTE, EP.A_REGISTAR_SAGE),
     (EP.A_CODIFICAR, EP.AGUARDA_VALIDACAO_SKU),
     (EP.A_CODIFICAR, EP.A_REGISTAR_SAGE),
+    (EP.A_CODIFICAR, EP.EM_PREPARACAO),             # C04 antes de haver SKUs
+    (EP.AGUARDA_VALIDACAO_SKU, EP.EM_PREPARACAO),   # C04 com SKUs por validar
     (EP.AGUARDA_VALIDACAO_SKU, EP.A_CODIFICAR),
     (EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE),
     (EP.A_REGISTAR_SAGE, EP.REGISTADA),
@@ -150,6 +155,19 @@ def estado_proposta(f: FactosProposta) -> EstadoProposta:
             return EP.AGUARDA_VALIDACAO_SKU
         return EP.A_CODIFICAR
     return EP.A_REGISTAR_SAGE
+
+
+# Abandonar uma alteração (C04) repõe o estado da versão aprovada. É uma tabela à parte: nenhuma outra
+# operação pode saltar de uma versão em preparação para "a registar".
+_ALTERACAO_ABERTA = (EP.EM_PREPARACAO, EP.AGUARDA_DESIGN, EP.AGUARDA_CLIENTE)
+_COM_APROVADA = (EP.A_CODIFICAR, EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE, EP.ERRO_SAGE, EP.REGISTADA,
+                 EP.EM_PRODUCAO)
+REGRESSOS = frozenset((de, para) for de in _ALTERACAO_ABERTA for para in _COM_APROVADA)
+
+
+def validar_regresso(de: EstadoProposta, para: EstadoProposta) -> None:
+    if (de, para) not in REGRESSOS:
+        raise TransicaoInvalida(f"proposta: {de} -> {para} não é um regresso à versão aprovada")
 
 
 # ---------------------------------------------------------------- comandos em voo (C04)

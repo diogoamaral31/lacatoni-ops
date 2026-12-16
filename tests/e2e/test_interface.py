@@ -195,6 +195,28 @@ def test_the_new_mockup_shows_in_the_comparison_between_versions(page: Page, con
     expect(page.locator(".diffc")).to_contain_text("maquete: n.º 1 · m1.png → n.º 2 · m2.png")
 
 
+def test_commercial_abandons_a_change_and_returns_to_the_approved_version(page: Page, conn: psycopg.Connection) -> None:
+    pid, v1, tid = _com_maquete_pedida(conn)
+    ana = _utilizador(conn, "Ana Comercial", Papel.COMERCIAL)
+    des.entregar_maquete(conn, tarefa_id=tid, ficheiro_hash="a" * 64, nome="m1.png",
+                         autor=_utilizador(conn, "Marta Design", Papel.DESIGN))
+    des.enviar_versao_com_maquetes(conn, versao_id=v1, autor=ana, email_envio_id="<e2e@lacatoni.local>")
+    com.decidir_versao(conn, versao_id=v1, decisao=com.Decisao.APROVAR, autor=ana, evidencia="ok por email")
+
+    entrar(page, "Ana Comercial")
+    page.goto(f"/#/propostas/{pid}")
+    page.locator("#a-nv").click()
+    aviso(page, "Nova versão criada")
+    page.locator("#a-desist").click()
+    page.locator("#md").fill("o cliente fica com o que aprovou")
+    page.locator("#dialog #ok").click()
+    aviso(page, "Alteração abandonada")
+    expect(page.locator("#main h1 .pill")).to_have_text("A codificar")
+    expect(page.locator(".tab.on")).to_contain_text("v1")
+    expect(page.locator("#main")).to_contain_text("abandonada: o cliente fica com o que aprovou")
+    expect(page.locator("#a-desist")).to_have_count(0)
+
+
 def test_administrator_creates_and_deactivates_a_user(page: Page) -> None:
     entrar(page, "Admin Lacatoni")
     page.locator('#nav a[href="#/utilizadores"]').click()

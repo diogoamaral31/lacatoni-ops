@@ -23,6 +23,7 @@ from .estados import (
     FactosExternos,
     TransicaoInvalida,
     estado_proposta,
+    validar_regresso,
     validar_transicao_proposta,
     validar_transicao_versao,
 )
@@ -122,9 +123,11 @@ def criar_versao(
                               " AND estado IN ('rascunho', 'pendente')", (proposta_id,)).fetchone()
         if aberta:
             raise Conflito(f"a versão {aberta[0]} ainda está aberta")
-        anterior = conn.execute("SELECT id, n FROM proposta_versao WHERE proposta_id = %s"
+        anterior = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s AND desistida_em IS NULL"
                                 " ORDER BY n DESC LIMIT 1", (proposta_id,)).fetchone()
-        n = (anterior[1] + 1) if anterior else 1
+        maior = conn.execute("SELECT coalesce(max(n), 0) FROM proposta_versao WHERE proposta_id = %s",
+                             (proposta_id,)).fetchone()
+        n = (int(maior[0]) if maior else 0) + 1
         row = conn.execute(
             "INSERT INTO proposta_versao (proposta_id, n, origem, interpretacao_id)"
             " VALUES (%s, %s, %s, %s) RETURNING id", (proposta_id, n, origem, interpretacao_id)
@@ -246,6 +249,51 @@ def pedir_alteracao(
         return criar_versao(conn, proposta_id=pid, autor=autor)
 
 
+def alteracao_em_curso(conn: psycopg.Connection, proposta_id: int) -> list[tuple[int, int, str]]:
+    """As versões (id, n, estado) posteriores à aprovada: a alteração que se pode abandonar (C04).
+    Vazio se não houver versão aprovada ou nada depois dela."""
+    return [(int(r[0]), int(r[1]), str(r[2])) for r in conn.execute(
+        "SELECT v.id, v.n, v.estado FROM proposta_versao v JOIN proposta_versao a"
+        " ON a.proposta_id = v.proposta_id AND a.estado = 'aprovada' AND v.n > a.n"
+        " WHERE v.proposta_id = %s AND v.desistida_em IS NULL ORDER BY v.n", (proposta_id,))]
+
+
+def desistir_alteracao(
+    conn: psycopg.Connection, *, proposta_id: int, motivo: str, autor: Utilizador,
+) -> list[int]:
+    """O cliente abandona a alteração: a proposta volta à última versão aprovada (C04). As versões em
+    aberto passam a `desistida`; as recusadas ficam como estavam, só marcadas. Devolve os ids."""
+    exigir(autor, Acao.EDITAR_PROPOSTA)
+    if not motivo.strip():
+        raise ValueError("motivo obrigatório")
+    with conn.transaction():
+        dono, cancelada = _bloquear_proposta(conn, proposta_id)
+        exigir_dono(autor, dono)
+        if cancelada:
+            raise Conflito("proposta cancelada")
+        aprovada = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s AND estado = 'aprovada'",
+                                (proposta_id,)).fetchone()
+        if aprovada is None:
+            raise Conflito("não há versão aprovada a que voltar: para desistir de tudo, cancela a proposta")
+        versoes = alteracao_em_curso(conn, proposta_id)
+        if not versoes:
+            raise Conflito("não há alteração em curso")
+        antes = estado_proposta_db(conn, proposta_id)
+        for vid, _, estado in versoes:
+            if estado in (EstadoVersao.RASCUNHO, EstadoVersao.PENDENTE):
+                validar_transicao_versao(EstadoVersao(estado), EstadoVersao.DESISTIDA)
+                estado = EstadoVersao.DESISTIDA
+            conn.execute("UPDATE proposta_versao SET estado = %s, desistida_em = now(), desistida_por = %s,"
+                         " motivo_desistencia = %s WHERE id = %s", (str(estado), autor.id, motivo.strip(), vid))
+        conn.execute("UPDATE proposta SET versao_vigente_id = %s WHERE id = %s", (aprovada[0], proposta_id))
+        depois = estado_proposta_db(conn, proposta_id)
+        validar_regresso(antes, depois)
+        emitir_evento(conn, tipo="alteracao_desistida", chave=f"{proposta_id}:{versoes[-1][1]}",
+                      proposta_id=proposta_id, versao_id=int(aprovada[0]), de=antes, para=depois,
+                      autor=autor.id, dados={"motivo": motivo.strip(), "versoes": [n for _, n, _ in versoes]})
+        return [vid for vid, _, _ in versoes]
+
+
 def cancelar_proposta(
     conn: psycopg.Connection, *, proposta_id: int, motivo: str, autor: Utilizador,
     externos: FactosExternos | None = None,
@@ -270,5 +318,5 @@ def cancelar_proposta(
 
 
 __all__ = ["Conflito", "Decisao", "ErroComercial", "ExcecaoAprovacao", "PropostaRef",
-           "TransicaoInvalida", "cancelar_proposta", "criar_proposta", "criar_versao",
+           "TransicaoInvalida", "alteracao_em_curso", "cancelar_proposta", "desistir_alteracao", "criar_proposta", "criar_versao",
            "decidir_versao", "enviar_versao", "estado_proposta_db", "pedir_alteracao"]

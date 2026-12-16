@@ -44,6 +44,7 @@ from .estados import (
     estado_proposta,
     politica_comando_em_voo,
     tipo_versao,
+    validar_regresso,
     validar_transicao_proposta,
     validar_transicao_versao,
 )
@@ -83,10 +84,12 @@ from .servico import (
     ErroComercial,
     ExcecaoAprovacao,
     PropostaRef,
+    alteracao_em_curso,
     cancelar_proposta,
     criar_proposta,
     criar_versao,
     decidir_versao,
+    desistir_alteracao,
     enviar_versao,
     estado_proposta_db,
     pedir_alteracao,
@@ -110,5 +113,6 @@ __all__ = [
     "aplicar", "cancelar_proposta", "carregar_factos", "carregar_snapshot", "criar_proposta",
     "criar_versao", "decidir_versao", "diff", "diff_versoes", "emitir_evento", "enviar_versao",
     "estado_proposta", "estado_proposta_db", "pedir_alteracao", "politica_comando_em_voo",
+    "alteracao_em_curso", "desistir_alteracao", "validar_regresso",
     "renderizar_texto", "tipo_versao", "validar_transicao_proposta", "validar_transicao_versao",
 ]

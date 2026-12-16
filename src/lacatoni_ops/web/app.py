@@ -203,9 +203,10 @@ def _diff_json(conn: psycopg.Connection, d: com.Diff | None) -> dict[str, Any] |
 def detalhe_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -> dict[str, Any]:
     _, numero, cliente, dono = _proposta_ou_404(conn, u, pid)
     vers = conn.execute(
-        "SELECT id, n, estado, enviada_em, decidida_em, aa, evidencia FROM proposta_versao"
-        " WHERE proposta_id = %s ORDER BY n", (pid,)).fetchall()
-    alvo = next((v for v in vers if v[0] == versao), vers[-1] if vers else None)
+        "SELECT id, n, estado, enviada_em, decidida_em, aa, evidencia, desistida_em IS NOT NULL,"
+        " motivo_desistencia FROM proposta_versao WHERE proposta_id = %s ORDER BY n", (pid,)).fetchall()
+    atual = next((x for x in reversed(vers) if not x[7]), None)          # a última que não foi abandonada
+    alvo = next((v for v in vers if v[0] == versao), atual)
     est = des.estado_proposta(conn, pid)
     eventos = [{"tipo": r[0], "quando": r[1].isoformat(), "de": r[2], "para": r[3]} for r in conn.execute(
         "SELECT tipo, ocorrido_em, de, para FROM evento WHERE proposta_id = %s ORDER BY id DESC LIMIT 40", (pid,))]
@@ -220,9 +221,12 @@ def detalhe_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -
     return {
         "id": pid, "numero": numero, "cliente": cliente, "dono": dono, "estado": est.value,
         "cancelada": bool(cancelada and cancelada[0]), "e_dono": u.id == dono,
+        "pode_desistir": bool(u.id == dono and not (cancelada and cancelada[0])
+                              and com.alteracao_em_curso(conn, pid)),
         "versoes": [{"id": v[0], "n": v[1], "estado": v[2], "tipo": com.tipo_versao(v[1], com.EstadoVersao(v[2])).value,
                      "enviada_em": v[3].isoformat() if v[3] else None,
                      "decidida_em": v[4].isoformat() if v[4] else None, "aa": v[5], "evidencia": v[6],
+                     "desistida": v[7], "motivo_desistencia": v[8],
                      "total": str(_total(conn, v[0]))} for v in vers],
         "versao": alvo[0] if alvo else None,
         "linhas": _linhas(conn, alvo[0]) if alvo else [],
@@ -350,8 +354,8 @@ def revisao_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -
         row = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s AND id = %s",
                            (pid, versao)).fetchone()
     else:
-        row = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s ORDER BY n DESC LIMIT 1",
-                           (pid,)).fetchone()
+        row = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s AND desistida_em IS NULL"
+                           " ORDER BY n DESC LIMIT 1", (pid,)).fetchone()
     if row is None:
         return {"versao": None, "revisao": None}
     return {"versao": row[0], "revisao": com.revisao_da_versao(conn, row[0])}
@@ -450,6 +454,13 @@ class Cancelar(BaseModel):
 def cancelar(pid: int, body: Cancelar, conn: Conn, u: User) -> dict[str, str]:
     _proposta_ou_404(conn, u, pid)
     des.cancelar_proposta(conn, proposta_id=pid, motivo=body.motivo, autor=u)
+    return {"estado": des.estado_proposta(conn, pid).value}
+
+
+@router.post("/propostas/{pid}/desistir-alteracao")
+def desistir_alteracao(pid: int, body: Cancelar, conn: Conn, u: User) -> dict[str, str]:
+    _proposta_ou_404(conn, u, pid)
+    des.desistir_alteracao(conn, proposta_id=pid, motivo=body.motivo, autor=u)
     return {"estado": des.estado_proposta(conn, pid).value}
 
 

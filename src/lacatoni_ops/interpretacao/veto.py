@@ -110,7 +110,8 @@ def vetos_de_aprovacao(conn: psycopg.Connection, proposta_id: int, mensagem_ref:
     cliente = conn.execute("SELECT cliente_id FROM proposta WHERE id = %s", (proposta_id,)).fetchone()
     if not cliente or not contacto_pode_aprovar(conn, int(cliente[0]), remetente):
         vetos.append("o remetente não é um contacto que pode aprovar")
-    ultima = conn.execute("SELECT id, n, estado FROM proposta_versao WHERE proposta_id = %s ORDER BY n DESC LIMIT 1",
+    ultima = conn.execute("SELECT id, n, estado FROM proposta_versao WHERE proposta_id = %s AND desistida_em IS NULL"
+                          " ORDER BY n DESC LIMIT 1",
                           (proposta_id,)).fetchone()
     if (not ultima or ultima[2] != "pendente" or via not in ("resposta", "token", "thread")
             or alvo not in (None, ultima[0])):

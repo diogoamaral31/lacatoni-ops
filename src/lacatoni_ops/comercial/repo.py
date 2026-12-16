@@ -74,7 +74,7 @@ def carregar_factos(
         """
         WITH ultima AS (
             SELECT id, estado FROM proposta_versao
-            WHERE proposta_id = %(p)s ORDER BY n DESC LIMIT 1)
+            WHERE proposta_id = %(p)s AND desistida_em IS NULL ORDER BY n DESC LIMIT 1)
         SELECT
             p.cancelada_em IS NOT NULL,
             EXISTS (SELECT 1 FROM proposta_versao WHERE proposta_id = p.id AND estado = 'rascunho'),
@@ -94,7 +94,8 @@ def carregar_factos(
     validacoes = [v for (v,) in conn.execute(
         "SELECT s.validacao FROM linha_sku ls JOIN sku s ON s.id = ls.sku_id"
         " JOIN proposta_linha l ON l.id = ls.linha_id JOIN proposta_versao v ON v.id = l.versao_id"
-        " WHERE v.proposta_id = %s AND v.n = (SELECT max(n) FROM proposta_versao WHERE proposta_id = %s)",
+        " WHERE v.proposta_id = %s AND v.n = (SELECT max(n) FROM proposta_versao WHERE proposta_id = %s"
+        " AND desistida_em IS NULL)",
         (proposta_id, proposta_id))]
     validados_db = bool(validacoes) and all(v in ("aprovado", "corrigido") for v in validacoes)
     registada = bool(conn.execute("SELECT EXISTS (SELECT 1 FROM proposta_sage_doc WHERE proposta_id = %s"
@@ -128,7 +129,7 @@ def carregar_factos_em_lote(
                EXISTS (SELECT 1 FROM proposta_sage_doc d WHERE d.proposta_id = p.id AND d.estado = 'ATIVO')
         FROM proposta p
         LEFT JOIN LATERAL (SELECT id, estado FROM proposta_versao WHERE proposta_id = p.id
-                           ORDER BY n DESC LIMIT 1) u ON true
+                           AND desistida_em IS NULL ORDER BY n DESC LIMIT 1) u ON true
         LEFT JOIN LATERAL (
             SELECT count(*) FILTER (WHERE l.pedido_artigo_id IS NOT NULL) AS novos,
                    count(*) FILTER (WHERE l.pedido_artigo_id IS NOT NULL AND ls.linha_id IS NULL) AS sem_sku

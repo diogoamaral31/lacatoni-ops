@@ -60,8 +60,8 @@ class Interpretacao:
 
 
 def _vigente(conn: psycopg.Connection, proposta_id: int) -> int:
-    row = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s ORDER BY n DESC LIMIT 1",
-                       (proposta_id,)).fetchone()
+    row = conn.execute("SELECT id FROM proposta_versao WHERE proposta_id = %s AND desistida_em IS NULL"
+                       " ORDER BY n DESC LIMIT 1", (proposta_id,)).fetchone()
     if row is None:
         raise LookupError(f"a proposta {proposta_id} não tem versões")
     return int(row[0])

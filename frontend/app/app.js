@@ -11,7 +11,7 @@ const ESTADOS = {
   a_registar_sage: ["A registar no Sage", "ok"], erro_sage: ["Erro Sage", "bad"], registada: ["Registada", "ok"],
   em_producao: ["Em produção", "ok"], cancelada: ["Cancelada", "mut"]};
 const ORDEM = ["em_preparacao", "aguarda_design", "aguarda_cliente", "a_codificar", "aguarda_validacao_sku", "a_registar_sage", "registada", "em_producao"];
-const VERSAO = {rascunho: ["Rascunho", "mut"], pendente: ["Pendente", "warn"], aprovada: ["Aprovada", "ok"], nao_aprovada: ["Não aprovada", "bad"], substituida: ["Substituída", "mut"]};
+const VERSAO = {rascunho: ["Rascunho", "mut"], pendente: ["Pendente", "warn"], aprovada: ["Aprovada", "ok"], nao_aprovada: ["Não aprovada", "bad"], substituida: ["Substituída", "mut"], desistida: ["Abandonada", "mut"]};
 const TAREFA = {pedida: ["À espera do Design", "warn"], entregue: ["Maquete entregue", "ok"]};
 const pill = (e, m = ESTADOS) => { const [t, c] = m[e] || [e, ""]; return `<span class="pill ${c}">${esc(t)}</span>`; };
 
@@ -150,7 +150,7 @@ async function proposta(id, versao) {
   clearInterval(POLL);
   const d = await api(`/propostas/${id}` + (versao ? `?versao=${versao}` : ""));
   REV = d.revisao; PID = id;
-  const v = d.versoes.find(x => x.id === d.versao), ultima = d.versoes[d.versoes.length - 1];
+  const v = d.versoes.find(x => x.id === d.versao), ultima = d.versoes.findLast(x => !x.desistida);
   const rasc = v && v.estado === "rascunho", edita = rasc && d.e_dono && !d.cancelada, idx = ORDEM.indexOf(d.estado);
   const total = d.linhas.reduce((s, l) => s + l.qtd * Number(l.preco_unit), 0), acoes = [];
   if (d.e_dono && !d.cancelada) {
@@ -158,6 +158,7 @@ async function proposta(id, versao) {
     if (ultima.estado === "pendente") acoes.push('<button class="btn p" id="a-resp">Registar resposta do cliente</button>');
     if (d.estado === "a_codificar") acoes.push('<button class="btn p" id="a-skus">Gerar SKUs</button>');
     if (!["rascunho", "pendente"].includes(ultima.estado)) acoes.push('<button class="btn" id="a-nv">Nova versão</button>');
+    if (d.pode_desistir) acoes.push('<button class="btn" id="a-desist">Desistir da alteração</button>');
     if (d.estado !== "em_producao") acoes.push('<button class="btn d" id="a-canc">Cancelar</button>');
   }
   $("#main").innerHTML = `<a href="#/propostas" class="small mut">← Propostas</a>
@@ -173,7 +174,7 @@ async function proposta(id, versao) {
       ${diffHtml(d.diff)}${designHtml(d, edita)}
     </div><div>
       <div class="card"><h2>Versões</h2>${d.versoes.map(x => `<div style="margin-bottom:8px">${pill(x.estado, VERSAO)} <b>v${x.n}</b> <span class="mut small">${eur(x.total)}</span>
-        <div class="small mut">${x.enviada_em ? "enviada " + dt(x.enviada_em) : ""}${x.decidida_em ? " · decidida " + dt(x.decidida_em) : ""}</div>${x.evidencia ? `<div class="small">“${esc(x.evidencia)}”</div>` : ""}</div>`).join("")}</div>
+        <div class="small mut">${x.enviada_em ? "enviada " + dt(x.enviada_em) : ""}${x.decidida_em ? " · decidida " + dt(x.decidida_em) : ""}${x.desistida ? " · abandonada: " + esc(x.motivo_desistencia) : ""}</div>${x.evidencia ? `<div class="small">“${esc(x.evidencia)}”</div>` : ""}</div>`).join("")}</div>
       <div class="card"><h2>Histórico</h2><ul class="tl">${d.eventos.map(e => `<li><b>${esc(e.tipo.replaceAll("_", " "))}</b><div class="small mut">${dt(e.quando)}${e.para ? " → " + esc(e.para) : ""}</div></li>`).join("")}</ul></div>
     </div></div>`;
   $$(".tab").forEach(t => { t.onclick = () => proposta(id, +t.dataset.v); });
@@ -184,6 +185,8 @@ async function proposta(id, versao) {
   on("#a-canc", () => modal('<h2>Cancelar proposta</h2><div class="f"><label>Motivo (obrigatório)</label><textarea id="m"></textarea></div><div class="row"><button class="btn d" id="ok">Cancelar proposta</button><button class="btn" onclick="fechar()">Voltar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/cancelar`, {method: "POST", body: {motivo: $("#m", m).value}}); fechar(); proposta(id); }, "Proposta cancelada"); }));
   on("#a-resp", () => respostaDialog(id, ultima.id));
+  on("#a-desist", () => modal('<h2>Desistir da alteração</h2><p class="sub">A proposta volta à última versão aprovada. O que foi pedido depois dela fica abandonado.</p><div class="f"><label>Motivo (obrigatório)</label><textarea id="md"></textarea></div><div class="row"><button class="btn p" id="ok">Voltar à versão aprovada</button><button class="btn" onclick="fechar()">Cancelar</button></div>',
+    m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/desistir-alteracao`, {method: "POST", body: {motivo: $("#md", m).value}}); fechar(); proposta(id); }, "Alteração abandonada"); }));
   on("#add", () => linhaDialog(id, v.id));
   on("#csv", () => csvDialog(id, v.id, d.linhas));
   on("#grelha", () => grelhaDialog(id, v.id));
