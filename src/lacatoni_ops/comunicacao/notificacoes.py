@@ -1,10 +1,12 @@
 """Notificações internas: uma por evento, em caixa de saída, sem duplicados após retry."""
 from __future__ import annotations
 
-from datetime import timedelta
+from collections.abc import Sequence
+from datetime import date, timedelta
 
 import psycopg
 
+from lacatoni_ops.platform.alertas import Alerta, Gravidade
 from lacatoni_ops.platform.flags import is_enabled
 
 from .portas import CanalIndisponivel, CanalInterno, Notificacao
@@ -43,6 +45,20 @@ def projetar_notificacoes(conn: psycopg.Connection) -> int:
     return criadas
 
 
+def avisar_alertas(conn: psycopg.Connection, alertas: Sequence[Alerta], *, dia: date) -> int:
+    """PE-126: um aviso à administração por problema (código e alvo), gravidade e dia. Repetir não
+    duplica; um agravamento volta a avisar. Devolve quantos criou."""
+    criados = 0
+    for a in alertas:
+        titulo = "Alerta crítico" if a.gravidade == Gravidade.CRITICO else "Aviso"
+        criados += conn.execute(
+            "INSERT INTO notificacao (chave, tipo, destinatario_papel, assunto, corpo)"
+            " VALUES (%s, 'alerta', 'administracao', %s, %s) ON CONFLICT (chave) DO NOTHING",
+            (f"alerta:{a.codigo}:{a.alvo}:{a.gravidade.value}:{dia.isoformat()}",
+             f"{titulo}: {a.mensagem}"[:200], a.mensagem)).rowcount
+    return criados
+
+
 def enviar_pendentes(conn: psycopg.Connection, canal: CanalInterno, *, limite: int = 100,
                      espera: timedelta = timedelta(0)) -> tuple[int, int]:
     """Envia as pendentes/falhadas. Uma falha do canal fica registada e não propaga: devolve
@@ -71,6 +87,15 @@ def enviar_pendentes(conn: psycopg.Connection, canal: CanalInterno, *, limite: i
 
 
 def notificacoes_falhadas(conn: psycopg.Connection) -> int:
-    """Notificações que esgotaram as tentativas (para o alerta de operação, PE-126)."""
-    row = conn.execute("SELECT count(*) FROM notificacao WHERE estado = 'falhada'").fetchone()
+    """Notificações falhadas, para o alerta de operação (PE-126). Os próprios avisos de alerta não
+    contam, senão um aviso por entregar gerava outro aviso."""
+    row = conn.execute("SELECT count(*) FROM notificacao WHERE estado = 'falhada' AND tipo <> 'alerta'").fetchone()
+    return int(row[0]) if row else 0
+
+
+def notificacoes_paradas(conn: psycopg.Connection) -> int:
+    """Por enviar há mais de 15 minutos (o worker pode estar em baixo)."""
+    row = conn.execute("SELECT count(*) FROM notificacao WHERE estado <> 'enviada' AND tentativas < %s"
+                       " AND tipo <> 'alerta' AND criada_em < now() - interval '15 minutes'"
+                       " AND proxima_tentativa_em < now() - interval '15 minutes'", (MAX_TENTATIVAS,)).fetchone()
     return int(row[0]) if row else 0

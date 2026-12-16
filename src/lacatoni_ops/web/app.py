@@ -19,6 +19,7 @@ from typing import Annotated, Any
 
 import psycopg
 from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -27,10 +28,9 @@ from lacatoni_ops import catalogo as cat
 from lacatoni_ops import comercial as com
 from lacatoni_ops import comunicacao as cm
 from lacatoni_ops import design as des
-from lacatoni_ops import ingestao as ing
-from lacatoni_ops import interpretacao as itp
 from lacatoni_ops import kpi
 from lacatoni_ops import pipeline as pipe
+from lacatoni_ops.operacao import alertas_da_operacao
 from lacatoni_ops.platform import alertas as alr
 from lacatoni_ops.platform.authz import (
     Acao,
@@ -40,6 +40,7 @@ from lacatoni_ops.platform.authz import (
     pode_ver_proposta,
 )
 from lacatoni_ops.platform.flags import is_enabled
+from lacatoni_ops.platform.janela import hoje
 from lacatoni_ops.platform.migrate import MIGRATIONS_DIR
 from lacatoni_ops.platform.observabilidade import METRICAS, configurar_logging
 from lacatoni_ops.platform.segredos import (
@@ -762,31 +763,23 @@ LOG = logging.getLogger("lacatoni.web")
 _METODOS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 
-def _alertas_do_correio(conn: psycopg.Connection) -> list[alr.Alerta]:
-    """Orçamento do LLM, caixas por ler e avisos parados (o worker pode estar em baixo)."""
-    out: list[alr.Alerta] = []
-    orcamento = itp.estado_orcamento(conn)
-    if orcamento.aviso:
-        out.append(alr.Alerta("orcamento_llm", alr.Gravidade.CRITICO if orcamento.fracao >= 1 else alr.Gravidade.AVISO,
-                              f"orçamento diário do LLM a {orcamento.fracao:.0%}"))
-    out += [alr.Alerta("erro_de_ingestao", alr.Gravidade.AVISO, f"a caixa {caixa} não foi lida: {erro}")
-            for caixa, erro in ing.erros_de_ingestao(conn).items()]
-    parados = conn.execute("SELECT count(*) FROM notificacao WHERE estado <> 'enviada' AND tentativas < 5"
-                           " AND criada_em < now() - interval '15 minutes'"
-                           " AND proxima_tentativa_em < now() - interval '15 minutes'").fetchone()
-    if parados and parados[0]:
-        out.append(alr.Alerta("notificacoes_por_enviar", alr.Gravidade.AVISO,
-                              f"{parados[0]} notificação(ões) por enviar há mais de 15 min (worker parado?)"))
-    return out
+def _erros_5xx() -> int:
+    return METRICAS.eventos_na_janela("http_erros_5xx", alr.ERROS_5XX_JANELA_S)
 
 
 def _alertas(conn: psycopg.Connection) -> list[alr.Alerta]:
-    falhadas = cm.notificacoes_falhadas(conn)
-    extra = [alr.Alerta("notificacoes_falhadas", alr.Gravidade.AVISO, f"{falhadas} notificação(ões) falhadas")] if falhadas else []
-    extra += _alertas_do_correio(conn)
-    return (alr.alertas_da_fila(conn) + alr.alertas_de_credenciais(
-        alr.credenciais_do_ambiente(os.environ.get("LACATONI_CREDENCIAIS_EXPIRAM")))
-        + alr.alerta_de_erros(METRICAS.eventos_na_janela("http_erros_5xx", alr.ERROS_5XX_JANELA_S)) + extra)
+    return alertas_da_operacao(
+        conn, expiram=alr.credenciais_do_ambiente(os.environ.get("LACATONI_CREDENCIAIS_EXPIRAM")),
+        erros_5xx=_erros_5xx())
+
+
+def _avisar_erros() -> None:
+    """Os 5xx só se contam na memória da web, por isso é ela que cria o aviso; o worker entrega-o."""
+    try:
+        with psycopg.connect(_url(), autocommit=True, connect_timeout=3) as c:
+            cm.avisar_alertas(c, alr.alerta_de_erros(_erros_5xx()), dia=hoje())
+    except Exception:                                                  # noqa: BLE001 - a base pode ser a causa
+        LOG.warning("não foi possível criar o aviso de erros", exc_info=True)
 
 
 @router.get("/alertas")
@@ -809,9 +802,11 @@ def criar_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(auth.router)
     configurar_logging()
+    proximo_aviso = 0.0       # no máximo uma tentativa de aviso por minuto
 
     @app.middleware("http")
     async def _observar(request: Request, call_next: Any) -> Response:
+        nonlocal proximo_aviso
         rid = request.headers.get("x-request-id", "")[:40] or uuid.uuid4().hex[:12]
         t0 = time.perf_counter()
         estado = 500
@@ -833,6 +828,9 @@ def criar_app() -> FastAPI:
             if estado >= 500:
                 METRICAS.contar("http_erros_5xx_total", ajuda="respostas 5xx")
                 METRICAS.registar_evento("http_erros_5xx")
+                if _erros_5xx() >= alr.ERROS_5XX_LIMITE and time.monotonic() >= proximo_aviso:
+                    proximo_aviso = time.monotonic() + 60
+                    await run_in_threadpool(_avisar_erros)
             LOG.log(logging.ERROR if estado >= 500 else logging.INFO, "pedido",
                     extra={"id_pedido": rid, "metodo": metodo, "rota": rota, "estado": estado, "ms": round(ms, 1)})
 

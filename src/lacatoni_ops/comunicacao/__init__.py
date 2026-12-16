@@ -17,7 +17,13 @@ from .inapp import (
     marcar_lida,
     preferencia_de,
 )
-from .notificacoes import enviar_pendentes, notificacoes_falhadas, projetar_notificacoes
+from .notificacoes import (
+    avisar_alertas,
+    enviar_pendentes,
+    notificacoes_falhadas,
+    notificacoes_paradas,
+    projetar_notificacoes,
+)
 from .pdf import DadosPdf, LinhaPdf, MaquetePdf, gerar_pdf
 from .portas import (
     AnexoSaida,
@@ -35,5 +41,6 @@ __all__ = [
     "AnexoSaida", "DadosPdf", "EnvioFalhou", "LinhaPdf", "MaquetePdf", "PreVisualizacaoEnvio", "ResultadoEnvio",
     "assunto_da", "confirmar_envio", "gerar_pdf", "preparar_envio",
     "CanalCliente", "CanalClienteFake", "CanalIndisponivel", "CanalInterno", "CanalInternoFake",
-    "MensagemEntrada", "MensagemSaida", "Notificacao", "enviar_pendentes", "notificacoes_falhadas", "projetar_notificacoes",
+    "MensagemEntrada", "MensagemSaida", "Notificacao", "avisar_alertas", "enviar_pendentes", "notificacoes_falhadas",
+    "notificacoes_paradas", "projetar_notificacoes",
 ]

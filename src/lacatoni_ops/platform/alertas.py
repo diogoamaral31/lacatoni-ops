@@ -28,6 +28,7 @@ class Alerta:
     codigo: str
     gravidade: Gravidade
     mensagem: str
+    alvo: str = ""            # a fila, credencial ou caixa em causa (para não repetir o aviso)
 
 
 def alertas_da_fila(conn: psycopg.Connection, agora: datetime | None = None) -> list[Alerta]:
@@ -38,14 +39,14 @@ def alertas_da_fila(conn: psycopg.Connection, agora: datetime | None = None) -> 
         " GROUP BY fila", (agora - timedelta(minutes=FILA_PARADA_MIN),)).fetchall()
     for fila, n, desde in parados:
         out.append(Alerta("fila_parada", Gravidade.CRITICO,
-                          f"fila '{fila}': {n} job(s) à espera desde {desde:%Y-%m-%d %H:%M} (sem worker?)"))
+                          f"fila '{fila}': {n} job(s) à espera desde {desde:%Y-%m-%d %H:%M} (sem worker?)", fila))
     presos = conn.execute("SELECT fila, count(*) FROM job WHERE estado = 'a_correr' AND lease_ate < %s GROUP BY fila",
                           (agora,)).fetchall()
     for fila, n in presos:
-        out.append(Alerta("job_com_lease_expirado", Gravidade.AVISO, f"fila '{fila}': {n} job(s) com lease expirado"))
+        out.append(Alerta("job_com_lease_expirado", Gravidade.AVISO, f"fila '{fila}': {n} job(s) com lease expirado", fila))
     falhados = conn.execute("SELECT fila, count(*) FROM job WHERE estado = 'falhado' GROUP BY fila").fetchall()
     for fila, n in falhados:
-        out.append(Alerta("jobs_falhados", Gravidade.AVISO, f"fila '{fila}': {n} job(s) falhados"))
+        out.append(Alerta("jobs_falhados", Gravidade.AVISO, f"fila '{fila}': {n} job(s) falhados", fila))
     return out
 
 
@@ -56,11 +57,11 @@ def alertas_de_credenciais(expiram: dict[str, date], hoje: date | None = None) -
     for nome, data in sorted(expiram.items()):
         dias = (data - hoje).days
         if dias < 0:
-            out.append(Alerta("credencial_expirada", Gravidade.CRITICO, f"a credencial '{nome}' expirou há {-dias} dia(s)"))
+            out.append(Alerta("credencial_expirada", Gravidade.CRITICO, f"a credencial '{nome}' expirou há {-dias} dia(s)", nome))
         elif dias <= CREDENCIAL_CRITICO_DIAS:
-            out.append(Alerta("credencial_a_expirar", Gravidade.CRITICO, f"a credencial '{nome}' expira em {dias} dia(s)"))
+            out.append(Alerta("credencial_a_expirar", Gravidade.CRITICO, f"a credencial '{nome}' expira em {dias} dia(s)", nome))
         elif dias <= CREDENCIAL_AVISO_DIAS:
-            out.append(Alerta("credencial_a_expirar", Gravidade.AVISO, f"a credencial '{nome}' expira em {dias} dia(s)"))
+            out.append(Alerta("credencial_a_expirar", Gravidade.AVISO, f"a credencial '{nome}' expira em {dias} dia(s)", nome))
     return out
 
 

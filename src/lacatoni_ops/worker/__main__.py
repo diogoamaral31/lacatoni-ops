@@ -12,6 +12,7 @@ import threading
 import psycopg
 
 from lacatoni_ops.comunicacao import CanalPorPreferencia
+from lacatoni_ops.platform.alertas import credenciais_do_ambiente
 from lacatoni_ops.platform.db import database_url
 from lacatoni_ops.platform.observabilidade import configurar_logging
 from lacatoni_ops.platform.segredos import problemas_de_configuracao
@@ -31,12 +32,13 @@ def main() -> None:
     for sinal in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sinal, lambda *_: parar.set())
     armazem = armazem_do_ambiente()
+    expiram = credenciais_do_ambiente(os.environ.get("LACATONI_CREDENCIAIS_EXPIRAM"))
     while not parar.is_set():
         try:
             with psycopg.connect(database_url(), autocommit=True, connect_timeout=5) as conn:
-                r = ciclo(conn, canal=CanalPorPreferencia(conn), armazem=armazem)
-            if r and (r.enviadas or r.falhadas or r.apagadas or r.erros):
-                LOG.info("ciclo", extra={"enviadas": r.enviadas, "falhadas": r.falhadas, "apagadas": r.apagadas,
+                r = ciclo(conn, canal=CanalPorPreferencia(conn), armazem=armazem, expiram=expiram)
+            if r and (r.alertas or r.enviadas or r.falhadas or r.apagadas or r.erros):
+                LOG.info("ciclo", extra={"alertas": r.alertas, "enviadas": r.enviadas, "falhadas": r.falhadas, "apagadas": r.apagadas,
                                          "erros": "; ".join(r.erros)})
         except Exception:  # noqa: BLE001 - a base pode estar a reiniciar: tenta no ciclo seguinte
             LOG.error("ciclo falhou", exc_info=True)

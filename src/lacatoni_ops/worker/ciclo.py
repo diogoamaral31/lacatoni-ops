@@ -1,17 +1,24 @@
-"""Um ciclo do worker: ingerir, notificar e aplicar a retenção. Cada passo é independente: a falha de
+"""Um ciclo do worker: ingerir, avisar dos alertas, notificar e aplicar a retenção. Cada passo é independente: a falha de
 um fica registada e não impede os outros. Um lock na base garante um só ciclo de cada vez."""
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 
 import psycopg
 
-from lacatoni_ops.comunicacao import CanalInterno, enviar_pendentes, projetar_notificacoes
+from lacatoni_ops.comunicacao import (
+    CanalInterno,
+    avisar_alertas,
+    enviar_pendentes,
+    projetar_notificacoes,
+)
 from lacatoni_ops.ingestao import FonteCorreio, apagar_mensagens_antigas, ingerir_todas
 from lacatoni_ops.interpretacao import apagar_interpretacoes_antigas
+from lacatoni_ops.operacao import alertas_da_operacao
+from lacatoni_ops.platform.janela import hoje
 from lacatoni_ops.platform.storage import ArmazemObjetos
 
 LOG = logging.getLogger("lacatoni.worker")
@@ -22,6 +29,7 @@ ESPERA = timedelta(minutes=1)          # 1, 2, 4, 8, 16 minutos entre tentativas
 @dataclass
 class ResultadoCiclo:
     ingeridas: int = 0
+    alertas: int = 0
     enviadas: int = 0
     falhadas: int = 0
     apagadas: int = 0
@@ -29,7 +37,7 @@ class ResultadoCiclo:
 
 
 def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObjetos,
-          fonte: FonteCorreio | None = None) -> ResultadoCiclo | None:
+          fonte: FonteCorreio | None = None, expiram: dict[str, date] | None = None) -> ResultadoCiclo | None:
     """None se outro worker está a meio de um ciclo. Sem `fonte` (ainda não há a real) não ingere."""
     row = conn.execute("SELECT pg_try_advisory_lock(%s)", (_LOCK,)).fetchone()
     if not row or not row[0]:
@@ -41,6 +49,9 @@ def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObje
         r.ingeridas = total.novas
         r.erros += [f"caixa {caixa}: {erro}" for caixa, erro in total.falhas.items()]
 
+    def alertar() -> None:
+        r.alertas = avisar_alertas(conn, alertas_da_operacao(conn, expiram=expiram or {}), dia=hoje())
+
     def notificar() -> None:
         projetar_notificacoes(conn)
         r.enviadas, r.falhadas = enviar_pendentes(conn, canal, espera=ESPERA)
@@ -48,7 +59,7 @@ def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObje
     def reter() -> None:
         r.apagadas = apagar_mensagens_antigas(conn, armazem) + apagar_interpretacoes_antigas(conn)
 
-    passos: list[tuple[str, Callable[[], None]]] = [("notificações", notificar), ("retenção", reter)]
+    passos: list[tuple[str, Callable[[], None]]] = [("alertas", alertar), ("notificações", notificar), ("retenção", reter)]
     if fonte is not None:
         passos.insert(0, ("ingestão", lambda: ingerir(fonte)))
     try:
