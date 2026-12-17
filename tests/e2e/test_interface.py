@@ -9,8 +9,10 @@ import importlib.util
 import os
 import re
 import socket
+import struct
 import threading
 import time
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -23,6 +25,7 @@ import pytest
 from lacatoni_ops import comercial as com
 from lacatoni_ops import design as des
 from lacatoni_ops.platform.authz import Papel, Utilizador
+from lacatoni_ops.platform.storage import armazem_do_ambiente
 from lacatoni_ops.web import criar_app
 from tests.conftest import TEST_URL
 from tests.helpers import novo_pedido_artigo
@@ -124,6 +127,15 @@ def _com_maquete_pedida(conn: psycopg.Connection) -> tuple[int, int, int]:
                        " ON v.proposta_id = t.proposta_id WHERE t.estado = 'pedida'").fetchone()
     assert row
     return int(row[0]), int(row[1]), int(row[2])
+
+
+def _guardar_png() -> str:
+    """O PDF leva a maquete lá dentro: tem de ser uma imagem a sério (um pixel)."""
+    def bloco(tipo: bytes, dados: bytes) -> bytes:
+        return struct.pack(">I", len(dados)) + tipo + dados + struct.pack(">I", zlib.crc32(tipo + dados))
+    imagem = (PNG[:8] + bloco(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+              + bloco(b"IDAT", zlib.compress(b"\x00\xff\x00\x00")) + bloco(b"IEND", b""))
+    return armazem_do_ambiente().guardar(imagem, tipo="image/png", nome="m1.png").sha256
 
 
 @pytest.mark.parametrize("nome", ["Ana Comercial", "Marta Design", "Paulo Validador", "Admin Lacatoni"])
@@ -244,6 +256,93 @@ def test_a_rejected_sku_is_corrected_and_generated_again(page: Page, conn: psyco
     expect(page.locator("#main h1 .pill")).to_have_text("Aguarda validação SKU")
     expect(page.locator("#main table")).to_contain_text("LC")
     expect(page.locator("#main")).not_to_contain_text("o prefixo é o do clube")
+
+
+def test_commercial_sends_to_the_client_and_registers_the_approval(page: Page, conn: psycopg.Connection) -> None:
+    pid, v1, tid = _com_maquete_pedida(conn)
+    des.entregar_maquete(conn, tarefa_id=tid, ficheiro_hash=_guardar_png(), nome="m1.png",
+                         autor=_utilizador(conn, "Marta Design", Papel.DESIGN))
+    entrar(page, "Ana Comercial")
+    page.goto(f"/#/propostas/{pid}")
+    page.locator("#a-enviar").click()
+    page.locator("#para").select_option("rui@leoes.pt")
+    page.locator("#prep").click()
+    expect(page.locator("#pv")).to_contain_text("1 maquete(s)")
+    assert conn.execute("SELECT estado FROM proposta_versao WHERE id = %s", (v1,)).fetchone() == ("rascunho",)
+    page.locator("#conf").click()                                  # só sai depois de confirmar
+    aviso(page, "Email enviado (canal de desenvolvimento: não sai para fora)")
+
+    page.locator("#a-resp").click()
+    page.locator("#t").select_option("aprovacao")
+    page.locator("#ev").fill("Aprovado, podem avançar.")
+    page.locator("#em").fill("rui@leoes.pt")
+    page.locator("#dialog #ok").click()
+    aviso(page, "Resposta registada")
+    expect(page.locator("#main h1 .pill")).to_have_text("A codificar")
+
+
+def test_a_requested_change_opens_a_new_version(page: Page, conn: psycopg.Connection) -> None:
+    row = conn.execute("SELECT v.proposta_id FROM proposta_versao v JOIN proposta p ON p.id = v.proposta_id"
+                       " WHERE v.estado = 'pendente'").fetchone()
+    assert row
+    entrar(page, "Ana Comercial")
+    page.goto(f"/#/propostas/{row[0]}")
+    page.locator("#a-resp").click()
+    page.locator("#t").select_option("alteracao")
+    page.locator("#ev").fill("Aprovo, mas com mais 10 XL.")
+    page.locator("#em").fill("rui@leoes.pt")
+    page.locator("#dialog #ok").click()
+    aviso(page, "Resposta registada")
+    expect(page.locator(".tabs .tab", has_text="v2")).to_be_visible()
+    expect(page.locator("#a-enviar")).to_be_visible()
+
+
+def test_validator_approves_the_skus(page: Page) -> None:
+    entrar(page, "Paulo Validador")
+    page.locator('#nav a[href="#/skus"]').click()
+    page.locator('[data-a="aprovado"]').click()
+    aviso(page, "Seleciona pelo menos um SKU")
+    for caixa in page.locator(".ck").all():
+        caixa.check()
+    page.locator('[data-a="aprovado"]').click()
+    aviso(page, "Validação registada")
+    expect(page.locator("#main")).to_contain_text("Nada por validar.")
+
+
+def test_administrator_imports_a_price_table(page: Page) -> None:
+    entrar(page, "Admin Lacatoni")
+    page.locator('#nav a[href="#/precos"]').click()
+    cabecalho = "tipo;chave;escalao_qtd;valor;inicio;fim\n"
+    page.locator("#csv").fill(cabecalho + "pai;26MT126;1;abc;2030-01-01;2030-12-31")
+    page.locator("#pv").click()
+    expect(page.locator("#out")).to_contain_text("linha 2")
+    expect(page.locator("#imp")).to_be_disabled()                  # com erros não se importa nada
+    page.locator("#csv").fill(cabecalho + "pai;26MT126;1;9,50;2030-01-01;2030-12-31")
+    page.locator("#pv").click()
+    expect(page.locator("#out")).to_contain_text("1 linhas válidas")
+    page.locator("#n").fill("Tabela 2030")
+    page.locator("#imp").click()
+    aviso(page, "Tabela importada")
+    expect(page.locator(".card", has_text="Importações")).to_contain_text("Tabela 2030")
+
+
+def test_commercial_imports_the_client_csv(page: Page) -> None:
+    entrar(page, "Ana Comercial")
+    page.locator("#nova").click()
+    page.locator("#dialog #ok").click()
+    page.locator("#csv").click()
+    texto = "Talla;Colour;Quantos\nXL;AZBR;12\nM;AZBR;5\n"
+    page.locator("#fi").set_input_files({"name": "equipa.csv", "mimeType": "text/csv", "buffer": texto.encode()})
+    page.locator("#sk").fill("26LC012COAZBRXL")
+    page.locator("#pv").click()
+    for campo, coluna in (("cor", "Colour"), ("tamanho", "Talla"), ("quantidade", "Quantos")):
+        page.locator(f'[data-campo="{campo}"]').select_option(coluna)
+    page.locator("#gm").click()
+    expect(page.locator("#res")).to_contain_text("2 linha(s), 17 unidade(s).")
+    page.locator("#imp").click()
+    aviso(page, "Linhas importadas")
+    expect(page.locator("#main tr", has_text="26LC012COAZBRXL")).to_contain_text("12")
+    expect(page.locator("#main tr", has_text="26LC012COAZBRMM")).to_contain_text("5")
 
 
 def test_administrator_sets_the_prefix_of_a_client(page: Page) -> None:
