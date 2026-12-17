@@ -126,10 +126,12 @@ async function kpis() {
   const fmt = (v, casas = 1) => v == null ? "—" : Number(v).toLocaleString("pt-PT", {maximumFractionDigits: casas});
   const valor = k => {
     if (k.unidade === "%") return k.extra && k.extra.taxa != null ? fmt(k.extra.taxa * 100) + " %" : "—";
+    if (k.unidade === "n") return k.extra ? fmt(k.extra.valor, 0) : "—";
     if (k.unidade === "€") return k.extra && k.extra.eur_por_email != null ? fmt(k.extra.eur_por_email, 4) + " €" : "—";
     return k.p50 == null ? "—" : fmt(k.p50) + (k.unidade ? " " + k.unidade : "");
   };
   const detalhe = k => k.unidade === "%" ? `n = ${k.n}` + (k.extra && k.extra.taxa_errada != null ? ` · erradas ${fmt(k.extra.taxa_errada * 100)} %` : "")
+    : k.unidade === "n" ? `última verificação · ${k.n} dia(s) verificados`
     : k.unidade === "€" ? `por email · total ${fmt(k.extra ? k.extra.eur_total : 0, 2)} € · n = ${k.n}` : `p50 · p90 ${fmt(k.p90)} · n = ${k.n}`;
   $("#main").innerHTML = `<h1>KPIs</h1><p class="sub">Calculados no servidor a partir dos factos registados. Durações em horas úteis.</p><div class="kpis">${ks.map(k => `<div class="card kpi"><span class="pill mut">${esc(k.id)}</span> ${k.amostra_suficiente ? "" : '<span class="pill warn">amostra insuficiente</span>'}
     <h2 style="margin-top:8px">${esc(k.nome)}</h2><b>${valor(k)}</b><div class="small mut">${detalhe(k)} · janela ${k.janela_dias} d</div><div class="small" style="margin-top:6px">Meta: ${esc(k.meta)}</div>

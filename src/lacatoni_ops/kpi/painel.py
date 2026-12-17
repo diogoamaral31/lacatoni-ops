@@ -19,7 +19,7 @@ class Definicao:
     meta: str
     janela_dias: int
     amostra_minima: int = AMOSTRA_MINIMA
-    unidade: str = "h"     # "h", "%", "€" ou "" (contagem)
+    unidade: str = "h"     # "h", "%", "€", "n" (o último valor) ou "" (contagem)
 
 
 DEFINICOES = (
@@ -29,6 +29,7 @@ DEFINICOES = (
     Definicao("KN7", "Lead time da pré-encomenda", 1, "p50 −20 % sem contar a espera do cliente", 90),
     Definicao("KN8", "Resposta a um pedido de alteração", 1, "p50 −30 % (F1), −50 % (F4)", 28),
     Definicao("KN9", "Versões por proposta aprovada", 1, "Informativo", 30, 1, ""),
+    Definicao("KP4", "Decisões sem autor humano", 1, "0 (verificado todos os dias)", 30, 1, "n"),
     Definicao("KI3R", "Recall de aprovação", 1, "Informativo (o veto prefere perguntar)", 28, unidade="%"),
     Definicao("KI7", "Associação automática", 1, "≥ 90 %; associação errada ≤ 0,5 %", 28, unidade="%"),
     Definicao("KI8", "Custo do LLM", 1, "≤ 40 €/mês, cerca de 0,01 € por email", 30, 1, "€"),
@@ -49,7 +50,7 @@ POR_MEDIR: tuple[tuple[str, str, str], ...] = (
     ("KS6", "Deteção de falha da Bridge", _SEM_BRIDGE), ("KS7", "Divergência app e Sage", _SEM_BRIDGE),
 )
 _FUNCS = {"KN2": q.kn2_tempo_de_codigos, "KN4": q.kn4_correcao_humana, "KN7": q.kn7_lead_time,
-          "KN8": q.kn8_resposta_a_alteracao, "KN9": q.kn9_versoes_por_proposta,
+          "KN8": q.kn8_resposta_a_alteracao, "KN9": q.kn9_versoes_por_proposta, "KP4": q.kp4_diario,
           "KI3R": q.ki3_recall_de_aprovacao, "KI7": q.ki7_associacao_automatica, "KI8": q.ki8_custo_do_llm}
 
 

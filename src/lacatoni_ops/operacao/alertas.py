@@ -8,6 +8,7 @@ import psycopg
 from lacatoni_ops.comunicacao import notificacoes_falhadas, notificacoes_paradas
 from lacatoni_ops.ingestao import erros_de_ingestao
 from lacatoni_ops.interpretacao import estado_orcamento
+from lacatoni_ops.kpi import ultima_verificacao_kp4
 from lacatoni_ops.platform.alertas import (
     Alerta,
     Gravidade,
@@ -32,4 +33,8 @@ def alertas_da_operacao(conn: psycopg.Connection, *, expiram: dict[str, date], e
     if paradas := notificacoes_paradas(conn):
         out.append(Alerta("notificacoes_por_enviar", Gravidade.AVISO,
                           f"{paradas} notificação(ões) por enviar há mais de 15 min (worker parado?)"))
+    kp4 = ultima_verificacao_kp4(conn)
+    if kp4 and kp4[1]:
+        out.append(Alerta("decisoes_sem_autor", Gravidade.CRITICO, f"KP4: {kp4[1]} "
+                          f"{'decisão' if kp4[1] == 1 else 'decisões'} sem autor humano (verificado a {kp4[0]:%d-%m-%Y})"))
     return out + alertas_do_sage(conn)

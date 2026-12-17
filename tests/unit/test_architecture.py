@@ -20,8 +20,8 @@ DEPENDENCIES: dict[str, set[str]] = {
     "kpi": {"comercial", "catalogo", "design", "interpretacao"},   # só leitura, para o painel
     "ingestao": {"comercial", "catalogo"},        # correio, triagem e extração determinística (F3)
     "interpretacao": {"comercial", "catalogo", "ingestao"},   # porta do LLM e validação (F3)
-    "operacao": {"comunicacao", "ingestao", "interpretacao", "sage"},   # alertas (PE-126)
-    "worker": {"comunicacao", "ingestao", "interpretacao", "operacao"},   # trabalho periódico (PE-117)
+    "operacao": {"comunicacao", "ingestao", "interpretacao", "kpi", "sage"},   # alertas (PE-126)
+    "worker": {"comunicacao", "ingestao", "interpretacao", "kpi", "operacao"},   # trabalho periódico (PE-117)
 }
 SHARED = {"kernel", "platform"}  # qualquer módulo os pode usar; não dependem dos módulos
 

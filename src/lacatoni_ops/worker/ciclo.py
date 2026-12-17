@@ -17,6 +17,7 @@ from lacatoni_ops.comunicacao import (
 )
 from lacatoni_ops.ingestao import FonteCorreio, apagar_mensagens_antigas, ingerir_todas
 from lacatoni_ops.interpretacao import apagar_interpretacoes_antigas
+from lacatoni_ops.kpi import verificar_kp4
 from lacatoni_ops.operacao import alertas_da_operacao
 from lacatoni_ops.platform.janela import hoje
 from lacatoni_ops.platform.storage import ArmazemObjetos
@@ -59,7 +60,11 @@ def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObje
     def reter() -> None:
         r.apagadas = apagar_mensagens_antigas(conn, armazem) + apagar_interpretacoes_antigas(conn)
 
-    passos: list[tuple[str, Callable[[], None]]] = [("alertas", alertar), ("notificações", notificar), ("retenção", reter)]
+    def verificar() -> None:
+        if valor := verificar_kp4(conn, hoje()):
+            LOG.error("KP4: decisões sem autor humano", extra={"valor": valor})
+
+    passos: list[tuple[str, Callable[[], None]]] = [("KP4", verificar), ("alertas", alertar), ("notificações", notificar), ("retenção", reter)]
     if fonte is not None:
         passos.insert(0, ("ingestão", lambda: ingerir(fonte)))
     try:

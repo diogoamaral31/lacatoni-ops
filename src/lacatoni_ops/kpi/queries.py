@@ -3,7 +3,7 @@ Fonte: factos imutáveis (versões enviadas/decididas, SKUs, eventos). Duraçõe
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 import psycopg
 
@@ -12,6 +12,9 @@ from lacatoni_ops.design import tempo_em_design
 from lacatoni_ops.interpretacao import custo_por_email, recall_aprovacao
 from lacatoni_ops.platform.calendario import horas_uteis_entre
 from lacatoni_ops.platform.estatistica import percentil, wilson
+
+EVENTOS_DE_DECISAO = ("versao_decidida", "versao_substituida", "proposta_cancelada", "alteracao_desistida",
+                      "skus_rejeitados")
 
 
 @dataclass(frozen=True)
@@ -98,10 +101,39 @@ def kn9_versoes_por_proposta(conn: psycopg.Connection, desde: datetime, ate: dat
 
 
 def kp4_transicoes_sem_autor(conn: psycopg.Connection) -> int:
-    """Decisões de versão sem utilizador: tem de ser 0 (a base de dados também o impede)."""
-    row = conn.execute("SELECT count(*) FROM proposta_versao WHERE estado IN ('aprovada', 'nao_aprovada',"
-                       " 'substituida') AND decidida_por IS NULL").fetchone()
+    """Decisões sem utilizador: tem de ser 0. A base já o impede nas versões e nos SKUs; a verificação
+    apanha também os cancelamentos, desistências e rejeições, que só deixam autor no evento."""
+    row = conn.execute(
+        "SELECT (SELECT count(*) FROM proposta_versao WHERE estado IN ('aprovada', 'nao_aprovada', 'substituida')"
+        " AND decidida_por IS NULL)"
+        " + (SELECT count(*) FROM sku WHERE validacao IN ('aprovado', 'corrigido', 'rejeitado')"
+        " AND NOT validacao_automatica AND validado_por IS NULL)"
+        " + (SELECT count(*) FROM evento WHERE autor IS NULL AND tipo = ANY(%s))", (list(EVENTOS_DE_DECISAO),)).fetchone()
     return int(row[0]) if row else 0
+
+
+def verificar_kp4(conn: psycopg.Connection, dia: date) -> int | None:
+    """A verificação diária: corre na primeira chamada de cada dia e guarda o resultado. None se já correu."""
+    if conn.execute("SELECT 1 FROM kpi_verificacao WHERE kpi = 'KP4' AND dia = %s", (dia,)).fetchone():
+        return None
+    valor = kp4_transicoes_sem_autor(conn)
+    conn.execute("INSERT INTO kpi_verificacao (kpi, dia, valor) VALUES ('KP4', %s, %s) ON CONFLICT DO NOTHING",
+                 (dia, valor))
+    return valor
+
+
+def ultima_verificacao_kp4(conn: psycopg.Connection) -> tuple[date, int] | None:
+    row = conn.execute("SELECT dia, valor FROM kpi_verificacao WHERE kpi = 'KP4' ORDER BY dia DESC LIMIT 1").fetchone()
+    return (row[0], int(row[1])) if row else None
+
+
+def kp4_diario(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """`n` = dias verificados na janela; `valor` = resultado da última verificação."""
+    row = conn.execute("SELECT count(*), (array_agg(valor ORDER BY dia DESC))[1] FROM kpi_verificacao"
+                       " WHERE kpi = 'KP4' AND dia >= %s::date AND dia <= %s::date", (desde, ate)).fetchone()
+    if not row or not row[0]:
+        return Medida(0)
+    return Medida(int(row[0]), extra={"valor": float(row[1])})
 
 
 def ki3_recall_de_aprovacao(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
