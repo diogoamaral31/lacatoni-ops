@@ -1,6 +1,9 @@
 # ADR-0001 · Método de login (PE-008)
 
 - **Estado:** Aceite e implementado · proposto a 2026-12-09, aceite a 2026-12-16 · Decisor: Diogo Amaral
+- **A rever (2026-12-17):** o pressuposto do contexto é falso. O email é um servidor IMAP próprio, não Microsoft 365, por
+  isso pode não haver tenant. O código fala OpenID Connect; falta decidir o fornecedor (ver
+  [TODO-BLOQUEADOS](../TODO-BLOQUEADOS.md)).
 - **Contexto:** a Lacatoni já usa Microsoft 365 (P8). Precisa de MFA e de revogação central.
 - **Decisão:** SSO por OpenID Connect com Microsoft Entra ID; MFA imposto por acesso condicional
   no tenant. A app não guarda palavras-passe. Os papéis (`utilizador_papel`) são geridos na app,

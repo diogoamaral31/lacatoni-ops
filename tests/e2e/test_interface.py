@@ -400,3 +400,34 @@ def test_sign_in_with_microsoft_against_a_fake_provider(page: Page, servidor: st
     sair(page)
     page.reload()
     expect(page.locator("#entrar-ms")).to_be_visible()
+
+
+def test_administrator_imports_the_proposals_in_progress(page: Page) -> None:
+    entrar(page, "Admin Lacatoni")
+    page.locator('#nav a[href="#/arranque"]').click()
+    texto = ("referencia;cliente;comercial;artigo;descricao;cor;tamanho;quantidade;preco;fora\n"
+             'OUT-1;"Cliente Novo, Lda.";ana@lacatoni.local;26LC012COAZBRXL;;;;10;12,50;\n'
+             "OUT-2;Clube Antigo;;;;;;;;já está em produção\n"
+             "OUT-3;Ninguém;ana@lacatoni.local;26LC012COAZBRXL;;;;1;1;\n")
+    page.locator("#fi").set_input_files({"name": "curso.csv", "mimeType": "text/csv", "buffer": texto.encode()})
+    page.locator("#pv").click()
+    expect(page.locator("#out")).to_contain_text("linha 4: cliente desconhecido")
+    expect(page.locator("#out tr", has_text="OUT-1")).to_contain_text("125,00")
+    page.locator("#imp").click()
+    aviso(page, "1 proposta criada, 1 de fora, 1 por corrigir")
+    expect(page.locator("#feitas tr", has_text="OUT-2")).to_contain_text("já está em produção")
+    semana = page.locator("#uso tr", has=page.locator("input")).first
+    semana.locator("input").fill("4")
+    semana.get_by_role("button", name="Gravar").click()
+    aviso(page, "Semana gravada")
+    expect(semana.locator("input")).to_have_value("4")
+    page.locator("#feitas tr", has_text="OUT-1").locator("a").click()
+    expect(page.locator("#main")).to_contain_text("26LC012COAZBRXL")
+
+
+def test_commercial_finds_the_guide_and_the_support_contact(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LACATONI_SUPORTE", "Grupo de WhatsApp do piloto")
+    entrar(page, "Ana Comercial")
+    expect(page.locator('#nav a[href="#/arranque"]')).to_have_count(0)
+    page.locator('#nav a[href="#/ajuda"]').click()
+    expect(page.locator("#suporte")).to_contain_text("Grupo de WhatsApp do piloto")

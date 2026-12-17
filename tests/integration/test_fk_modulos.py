@@ -19,7 +19,7 @@ TABELA_MODULO = {
     "molde": "catalogo", "malha": "catalogo", "cor": "catalogo", "tamanho": "catalogo",
     "prefixo": "catalogo", "artigo_sage": "catalogo",
     "sage_sync": "sage", "sage_comando": "sage", "sage_comando_dependencia": "sage", "sage_dispositivo": "sage",
-    "sage_leitura": "sage", "proposta_sage_erro": "comercial",
+    "sage_leitura": "sage", "proposta_em_curso": "adocao", "uso_semana": "adocao", "proposta_sage_erro": "comercial",
     "tabela_preco": "comercial", "preco": "comercial", "cliente_prefixo": "comercial",
     "pesquisa_artigo": "catalogo", "artigo_pai": "catalogo", "artigo_malha": "catalogo",
     "artigo_cor": "catalogo", "notificacao": "comunicacao", "envio_versao": "comunicacao", "design_tarefa": "design", "design_anexo": "design",

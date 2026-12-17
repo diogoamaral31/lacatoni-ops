@@ -1,14 +1,14 @@
 // Dados do painel de acompanhamento. Atualizar à mão no fim de cada lote (ou gerar a partir do CI).
 // estado: feito | parcial | pendente | bloqueado
 window.ESTADO = {
-  atualizado: "2026-12-16",
-  testes: 1197, cobertura: 93, migracoes: 24,
+  atualizado: "2026-12-17",
+  testes: 1209, cobertura: 93, migracoes: 25,
   tickets: [
     // S1
     ["S1 · Fundações", "PE-001", "Medir baselines dos KPIs no pico", "bloqueado", "Precisa da leitura do Sage e do pico (dez–jan)."],
     ["S1 · Fundações", "PE-002a", "Recolher emails do golden set", "bloqueado", "Depende de ti e dos comerciais."],
     ["S1 · Fundações", "PE-002b", "Rotular o golden set", "bloqueado", "Depois do pico."],
-    ["S1 · Fundações", "PE-003", "Spike Microsoft Graph", "bloqueado", "Consentimento do admin M365."],
+    ["S1 · Fundações", "PE-003", "Spike do email", "bloqueado", "O email é IMAP próprio, não M365: faltam os dados do servidor e uma caixa de teste."],
     ["S1 · Fundações", "PE-004", "Spike API COM do Sage 100c", "bloqueado", "Empresa de testes do Sage."],
     ["S1 · Fundações", "PE-005", "Spike importação Excel (fallback)", "bloqueado", "Empresa de testes do Sage."],
     ["S1 · Fundações", "PE-006", "Engenharia reversa dos SKUs", "parcial", "Decomposição e classificação feitas; falta confirmar o XX com o Sage real."],
@@ -42,7 +42,7 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-121", "Piloto F1", "pendente", "Depois da interface."],
     ["F1 · Propostas", "PE-122", "Sincronização de artigos e clientes", "parcial", "Leitura, agendamento de 15 min e alerta de atraso prontos; falta a primeira leitura real e ligar numa máquina."],
     ["F1 · Propostas", "PE-123", "Manutenção de catálogos", "parcial", "Moldes, malhas, cores, tamanhos e prefixos: criar, editar, desativar, auditado. Falta a manutenção de catálogos de produção (depende da Q12)."],
-    ["F1 · Propostas", "PE-124", "Adoção e formação", "pendente", "Depende da interface."],
+    ["F1 · Propostas", "PE-124", "Adoção e formação", "parcial", "Importação, uso semanal e guia feitos; faltam a lista real, a formação e quem dá suporte."],
     ["F1 · Propostas", "PE-125", "Ambientes e entrega contínua", "parcial", "Imagem, CD, guardas de migração e de pico, rollback no script; faltam servidores e ensaio."],
     ["F1 · Propostas", "PE-126", "Observabilidade e alertas", "parcial", "Logs sem PII, /healthz, /readyz, /metrics e alertas com avisos na app; faltam uptime externo, traces e plantão."],
     ["F1 · Propostas", "PE-127", "Segredos e cofre", "parcial", "Segredos por ficheiro, rotação sem downtime, produção recusa dev; falta o cofre real."],
@@ -51,7 +51,7 @@ window.ESTADO = {
     ["F2 · Sage 100c", "PE-201", "Fila de comandos para o Sage", "parcial", "Feita e desligada: falta quem assine os comandos e fechar o formato com a empresa de testes."],
     ["F2 · Sage 100c", "PE-202", "API da Bridge", "parcial", "Feita e testada com uma Bridge falsa; faltam o certificado do dispositivo e os testes em C#."],
     ["F2 · Sage 100c", "PE-203…216", "Bridge, handlers, confirmação, cutover", "bloqueado", "Depende da empresa de testes do Sage."],
-    ["F3 · LLM em shadow", "PE-301", "Ingestão de N caixas", "parcial", "Feito com uma caixa falsa; falta o Graph e medir com caixas reais."],
+    ["F3 · LLM em shadow", "PE-301", "Ingestão de N caixas", "parcial", "Feito com uma caixa falsa; falta o adaptador IMAP e medir com caixas reais."],
     ["F3 · LLM em shadow", "PE-302", "Correlação mensagem → proposta", "parcial", "Cabeçalhos, token e thread; KI7 por medir no golden set."],
     ["F3 · LLM em shadow", "PE-303", "Triagem", "feito", "Criar, associar ou descartar com motivo; correção regista o erro."],
     ["F3 · LLM em shadow", "PE-304", "Pré-filtro por regras", "parcial", "Newsletters e respostas automáticas; falta provar no golden set."],
@@ -97,7 +97,7 @@ window.ESTADO = {
   arestas: [["comercial","catalogo"],["sage","comercial"],["design","comercial"],["design","catalogo"],["comunicacao","comercial"],["kpi","comercial"],["kpi","design"],["kpi","catalogo"],["kpi","interpretacao"],["ingestao","comercial"],["ingestao","catalogo"],["interpretacao","comercial"],["interpretacao","catalogo"],["interpretacao","ingestao"],["worker","comunicacao"],["worker","ingestao"],["worker","interpretacao"]],
   tuas: [
     ["Empresa de testes do Sage 100c", "Desbloqueia PE-004/005/010 e toda a F2"],
-    ["Consentimento M365 e caixa de teste", "Desbloqueia Graph (PE-003/117/112)"],
+    ["Dados do servidor IMAP/SMTP e caixa de teste", "Desbloqueia o email real (PE-003/117/112)"], ["Método de login sem Microsoft 365", "Desbloqueia pôr a app em produção (PE-008)"],
     ["Primeira leitura do Sage (--dry-run)", "SAGE_CONN_STR no .env e o extra [sage] instalado"],
     ["Responder à Q13 (RGPD e fornecedor do LLM)", "Sem isto o shadow não arranca; há um dossier pronto"],
     ["Registar a aplicação no Microsoft 365", "Para o login com contas reais (docs/DEPLOY.md)"]

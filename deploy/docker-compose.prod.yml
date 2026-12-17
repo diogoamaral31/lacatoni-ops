@@ -22,6 +22,7 @@ services:
       LACATONI_ENTRA_REDIRECT_URI: ${LACATONI_ENTRA_REDIRECT_URI:-}
       LACATONI_ENTRA_CLIENT_SECRET_FILE: /run/secrets/entra_client_secret
       LACATONI_CREDENCIAIS_EXPIRAM: ${LACATONI_CREDENCIAIS_EXPIRAM:-}
+      LACATONI_SUPORTE: ${LACATONI_SUPORTE:-}   # canal e dono do suporte, na página Ajuda (PE-124)
     volumes: ["storage:/app/var/storage"]
     secrets: [database_url, storage_secret, storage_secret_anterior, metrics_token, entra_client_secret]
   worker:                                    # envio periódico de notificações e retenção (PE-117)

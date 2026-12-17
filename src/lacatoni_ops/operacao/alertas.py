@@ -5,6 +5,7 @@ from datetime import date
 
 import psycopg
 
+from lacatoni_ops.adocao import semana_por_registar
 from lacatoni_ops.comunicacao import notificacoes_falhadas, notificacoes_paradas
 from lacatoni_ops.ingestao import erros_de_ingestao
 from lacatoni_ops.interpretacao import estado_orcamento
@@ -16,6 +17,7 @@ from lacatoni_ops.platform.alertas import (
     alertas_da_fila,
     alertas_de_credenciais,
 )
+from lacatoni_ops.platform.janela import hoje
 from lacatoni_ops.sage import alertas_da_bridge, alertas_do_sage
 
 
@@ -37,4 +39,7 @@ def alertas_da_operacao(conn: psycopg.Connection, *, expiram: dict[str, date], e
     if kp4 and kp4[1]:
         out.append(Alerta("decisoes_sem_autor", Gravidade.CRITICO, f"KP4: {kp4[1]} "
                           f"{'decisão' if kp4[1] == 1 else 'decisões'} sem autor humano (verificado a {kp4[0]:%d-%m-%Y})"))
+    if semana := semana_por_registar(conn, hoje()):
+        out.append(Alerta("uso_por_registar", Gravidade.AVISO, f"faltam os pedidos recebidos na semana de {semana:%d-%m-%Y}"
+                          " (página Arranque)", semana.isoformat()))
     return out + alertas_do_sage(conn) + alertas_da_bridge(conn)

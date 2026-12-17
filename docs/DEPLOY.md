@@ -14,6 +14,8 @@ Até ao fim do pico (dez–jan). São a base do golden set.
 5. Não os rotular ainda, e **não os colar em chats nem em nenhum LLM** enquanto o RGPD (Q13) não estiver decidido.
 
 ### B. Acesso ao Microsoft 365 (PE-003)
+> **Suspenso (2026-12-17):** o email é um servidor IMAP próprio, não Microsoft 365. Não pedir estes passos; pedir os dados de [TODO-BLOQUEADOS](TODO-BLOQUEADOS.md), secção 1.
+
 Depende de terceiros. Desbloqueia o envio e a leitura de email reais e o login, sem o qual a app não pode ficar acessível fora da máquina.
 
 1. Identificar o administrador do M365.
@@ -78,6 +80,7 @@ Para parar: `powershell -ExecutionPolicy Bypass -File .\scripts\sage\agendar.ps1
 A ligação usa a mesma conta dos outros projetos (`sa`), que pode escrever em todo o Sage. O que o impede é o código da app, que só aceita uma instrução `SELECT` de cada vez. Ver a decisão no [runbook do Sage](runbooks/PE-009-PE-010-PE-011-sage.md).
 
 ## 3. Login com conta Microsoft
+> Só se aplica se houver um tenant Microsoft Entra: o método de login está por decidir ([ADR-0001](adr/0001-login-sso.md)).
 
 1. No Entra, o registo da aplicação (tipo Web) com o URI de redirecionamento `https://O-ENDERECO-DA-APP/api/auth/callback` e um **segredo de cliente**. Não precisa de permissões além de `openid` e `profile`.
 2. Definir `LACATONI_ENTRA_TENANT` (o **ID** do diretório, não o domínio), `LACATONI_ENTRA_CLIENT_ID` e `LACATONI_ENTRA_REDIRECT_URI`; o segredo vai no ficheiro `entra_client_secret` da pasta de segredos (vazio enquanto não houver SSO).
@@ -90,5 +93,6 @@ A ligação usa a mesma conta dos outros projetos (`sa`), que pode escrever em t
 
 ## Resto da instalação
 - Entrega, observabilidade, segredos e worker: [runbook de operação](runbooks/PE-125-126-127-operacao.md).
+- Arranque do piloto com os comerciais: [runbook PE-124](runbooks/PE-124-adocao.md).
 - Backup e restauro: [runbook PE-212](runbooks/PE-212-backup-restauro.md).
 - O login está feito ([ADR-0001](adr/0001-login-sso.md)) mas **só foi testado com um fornecedor falso**. A app tem de estar atrás de um proxy com TLS.

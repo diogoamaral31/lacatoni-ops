@@ -9,7 +9,9 @@
 | :--- | :--- | :--- | :--- |
 | Primeira leitura real do Sage pela app | **Diogo** | PE-001, PE-006, PE-122, PE-207 | Decidido (2026-12-16): sem conta própria; usa-se `SAGE_CONN_STR` como no `sage_con`/`lacatoni_sage`. Falta pôr a cadeia no `.env`, instalar o extra `[sage]` e correr `python -m lacatoni_ops.sage --dry-run` ([runbook](runbooks/PE-009-PE-010-PE-011-sage.md)). Depois, escolher a máquina e ligar o agendamento de 15 min (PE-122, [DEPLOY.md](DEPLOY.md) 2.1). |
 | Q1: **empresa de testes** do Sage 100c (e licença da API COM) | Diogo (sem TI: como obter?) | PE-010, PE-004, PE-005, PE-012 e toda a F2 | Único blocker grande que resta do lado do Sage. Há de ser o Diogo a montá-la: cópia da base para uma instância separada e licença/chaves para a API COM, provavelmente através do revendedor Sage (confirmar a versão exata do 100c e se a licença cobre a `ApiGestao`). Sem isto não há teste de escrita COM (P13). |
-| Consentimento do administrador M365 e caixa de teste | Admin M365 | PE-003, PE-112, adaptadores reais do PE-117 e do PE-301, login SSO (ADR-0001) | Pedir hoje o consentimento para permissões de aplicação limitadas a caixas. Responder também à P8 (n.º e tipo de caixas). |
+| Dados do servidor de email e caixa de teste | Quem gere o email | PE-003, PE-112, adaptadores reais do PE-117 e do PE-301 | Esclarecido (2026-12-17): o email é um **servidor IMAP próprio**, não Microsoft 365. Os adaptadores passam a ser IMAP (ler) e SMTP (enviar). Pedir servidores, portas e TLS, uma caixa de teste, a pasta dos enviados, os limites de envio e se o servidor escreve `Authentication-Results`. Responder também à P8 (n.º e tipo de caixas). |
+| Método de login sem Microsoft 365 | **Diogo** | PE-008, qualquer instalação fora da rede local | O login feito é o da Microsoft ([ADR-0001](adr/0001-login-sso.md)), que assumia Microsoft 365. Decidir: contas Microsoft Entra só para o login, outro fornecedor OpenID Connect com MFA, ou login próprio. |
+| Piloto: lista das propostas em curso, quem começa, dono e canal do suporte | Diogo e comerciais | PE-124, PE-121 | Preencher o quadro do [runbook](runbooks/PE-124-adocao.md). O código está feito. |
 | Q12: onde estão `arquitetura-producao-lacatoni.md` e o módulo de produção | Diogo | Confirmação do stack, PE-210, numeração dos ADR | Assumido: Python 3.11, FastAPI, Postgres. A app de produção atual é um protótipo JS com Supabase. Confirmar ou mudar o stack. |
 | Q8: modelo comum de CSV dos clientes | Comerciais | PE-305 | Por omissão: mapeamento de colunas por cliente. |
 | Q13: responsável pelo tratamento e fornecedor do LLM (D16) | Lacatoni (RGPD) | PE-313, PE-310 e o arranque do shadow (F3) | Sem resposta o shadow não arranca. Condições mínimas em 5.D. Dossier pronto para o responsável: [DOSSIER-Q13-RGPD-LLM.md](DOSSIER-Q13-RGPD-LLM.md). |
@@ -169,6 +171,15 @@ Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso
 | Cor da linha | A geração exige `proposta_linha.cor` com 4 caracteres (CCCC). Falta decidir como a UI (PE-107) recolhe as duas cores. |
 | `kn4` | Conta só SKUs com validação humana, por `gerado_em`; a janela é escolhida por quem consulta (painel, PE-118). |
 | Cobertura | `registo.py` 93 %, `gerador.py` 95 %, `geracao.py` 97 %. |
+
+### 3.2 PE-124 (adoção)
+
+| Item | Nota |
+| :--- | :--- |
+| Pedidos recebidos | Escrevem-se à mão, por semana. Com o correio ligado (PE-301), podem contar-se a partir da triagem. |
+| Personalizações | Não se importam: o comercial junta-as na proposta. |
+| Estado de origem | Tudo entra como v1 em rascunho, mesmo o que o cliente já tinha recebido ou aprovado. |
+| KPIs de tempo | Uma proposta importada conta o tempo a partir da importação, não do pedido original. |
 
 ## 4. Ambiente
 

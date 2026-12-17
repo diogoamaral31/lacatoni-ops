@@ -61,7 +61,7 @@ O Cliente e o Comercial falam por email. Se o artigo é novo, o Comercial pede a
 
 | # | Premissa | Impacto se falhar |
 | :--- | :--- | :--- |
-| P8 | Email em Microsoft 365. **O número e o tipo de caixas é desconhecido**, por isso a arquitetura suporta N caixas (partilhada e/ou por comercial) | Gmail ou IMAP: muda só o adaptador |
+| P8 | Email em Microsoft 365 (**falso**, confirmado a 2026-12-17: é um servidor IMAP próprio; onde se lê Graph, o adaptador passa a IMAP e SMTP). **O número e o tipo de caixas é desconhecido**, por isso a arquitetura suporta N caixas (partilhada e/ou por comercial) | Gmail ou IMAP: muda só o adaptador |
 | P9 | Até 200 emails comerciais por dia em pico (dez–jan), com a arquitetura preparada para 10× | Mesmo a 10× o custo do LLM e a carga continuam residuais |
 | P10 | O Sage 100c corre on-prem, em Windows/SQL Server, e a **API é local** (componentes COM/.NET, documentação na pasta `ApiGestao` da instalação). Não há Web API oficial | Obriga a ter um agente on-prem (secção 4.4) |
 | P11 | O Sage 100c importa documentos a partir de Excel | É o fallback se a API não servir |

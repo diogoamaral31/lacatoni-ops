@@ -39,9 +39,8 @@ def _separador(texto: str) -> str:
     return melhor if melhor in fora_de_aspas else ";"
 
 
-def extrair_csv(dados: bytes, *, mapeamento: Mapeamento | None = None) -> Extracao:
-    """Cada linha de dados dá uma linha extraída ou um erro com o número da linha no ficheiro.
-    Cabeçalho desconhecido: `reconhecido=False`, para pedir o mapeamento (nunca adivinha)."""
+def ler_csv(dados: bytes) -> list[tuple[int, list[str]]]:
+    """As linhas com conteúdo e o seu número no ficheiro; a primeira é o cabeçalho."""
     if not dados:
         raise CsvRecusado("ficheiro vazio")
     if len(dados) > BYTES_MAX:
@@ -61,4 +60,11 @@ def extrair_csv(dados: bytes, *, mapeamento: Mapeamento | None = None) -> Extrac
         raise CsvRecusado(f"CSV mal formado: {e}") from e
     if not linhas:
         raise CsvRecusado("ficheiro sem conteúdo")
+    return linhas
+
+
+def extrair_csv(dados: bytes, *, mapeamento: Mapeamento | None = None) -> Extracao:
+    """Cada linha de dados dá uma linha extraída ou um erro com o número da linha no ficheiro.
+    Cabeçalho desconhecido: `reconhecido=False`, para pedir o mapeamento (nunca adivinha)."""
+    linhas = ler_csv(dados)
     return extrair_linhas(linhas[0][1], linhas[1:], mapeamento)

@@ -56,7 +56,7 @@ from lacatoni_ops.platform.storage import (
     cabecalhos_descarga,
 )
 
-from . import admin, auth, bridge, correio
+from . import admin, adocao, auth, bridge, correio
 from .bridge import com_sage
 from .comum import Conn, User
 from .comum import proposta_ou_404 as _proposta_ou_404
@@ -851,6 +851,7 @@ def criar_app() -> FastAPI:
     app.include_router(router)
     app.include_router(correio.router)
     app.include_router(admin.router)
+    app.include_router(adocao.router)
     app.include_router(auth.router)
     app.include_router(bridge.router)
     app.include_router(bridge.gestao)

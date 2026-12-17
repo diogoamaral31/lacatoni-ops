@@ -2,8 +2,6 @@
 por molde (PE-308) e das definições do painel (PE-118)."""
 from __future__ import annotations
 
-import base64
-import binascii
 from dataclasses import asdict
 from typing import Annotated, Any
 
@@ -17,7 +15,7 @@ from lacatoni_ops import ingestao as ing
 from lacatoni_ops import kpi
 from lacatoni_ops.platform.authz import Acao, exigir
 
-from .comum import Conn, User, proposta_ou_404, versao_info
+from .comum import Conn, User, dados_base64, proposta_ou_404, versao_info
 
 router = APIRouter(prefix="/api")
 
@@ -97,13 +95,6 @@ class MapeamentoCsv(BaseModel):
     colunas: dict[Annotated[str, Field(max_length=20)], Annotated[str, Field(max_length=200)]]
 
 
-def _dados(texto: str) -> bytes:
-    try:
-        return base64.b64decode(texto, validate=True)
-    except binascii.Error as e:
-        raise ValueError("ficheiro mal codificado") from e
-
-
 def _cliente(conn: psycopg.Connection, u: User, vid: int) -> int:
     pid, _, _ = versao_info(conn, vid)
     proposta_ou_404(conn, u, pid)
@@ -115,7 +106,7 @@ def _cliente(conn: psycopg.Connection, u: User, vid: int) -> int:
 def pre_visualizar(vid: int, body: Csv, conn: Conn, u: User) -> dict[str, Any]:
     _cliente(conn, u, vid)
     exigir(u, Acao.EDITAR_PROPOSTA)
-    p = ing.pre_visualizar_csv(conn, versao_id=vid, dados=_dados(body.conteudo_base64), artigo=body.artigo,
+    p = ing.pre_visualizar_csv(conn, versao_id=vid, dados=dados_base64(body.conteudo_base64), artigo=body.artigo,
                                cor_padrao=body.cor_padrao, cores=body.cores)
     return {**asdict(p), "unidades": p.unidades}
 
@@ -131,7 +122,7 @@ def mapeamento(vid: int, body: MapeamentoCsv, conn: Conn, u: User) -> dict[str, 
 def importar(vid: int, body: ImportarCsv, conn: Conn, u: User) -> dict[str, Any]:
     _cliente(conn, u, vid)
     ids, revisao, unidades = ing.importar_csv(
-        conn, versao_id=vid, autor=u, revisao=body.revisao, dados=_dados(body.conteudo_base64),
+        conn, versao_id=vid, autor=u, revisao=body.revisao, dados=dados_base64(body.conteudo_base64),
         sku_codigo=body.sku_codigo, pedido_artigo_id=body.pedido_artigo_id, artigo=body.artigo,
         cor_padrao=body.cor_padrao, cores=body.cores)
     return {"linhas": len(ids), "unidades": unidades, "revisao": revisao}

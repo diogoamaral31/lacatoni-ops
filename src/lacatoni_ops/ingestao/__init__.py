@@ -1,7 +1,7 @@
 """Ingestão (F3): caixas de correio, correlação, triagem e extração determinística de anexos."""
 from .autenticacao import autenticar
 from .correlacao import Correlacao, correlacionar
-from .csv_extrator import CsvRecusado, extrair_csv
+from .csv_extrator import CsvRecusado, extrair_csv, ler_csv
 from .fonte import (
     CaixaIndisponivel,
     CursorExpirado,
@@ -47,7 +47,7 @@ __all__ = [
     "FonteCorreio", "FonteFalsa", "ItemTriagem", "LimitesPdf", "LinhaExtraida", "Lote", "Mapeamento",
     "MensagemBruta", "ResultadoIngestao", "ResultadoPdf", "adicionar_caixa", "apagar_mensagens_antigas", "associar", "autenticar",
     "correlacionar", "criar_proposta_de_mensagem", "descartar", "email_falso", "erros_de_ingestao",
-    "extrair_csv", "extrair_csv_do_cliente", "extrair_linhas", "extrair_pdf", "guardar_mapeamento",
+    "extrair_csv", "extrair_csv_do_cliente", "extrair_linhas", "extrair_pdf", "guardar_mapeamento", "ler_csv",
     "ingerir_caixa", "ingerir_todas", "linhas_de_tabelas", "listar_triagem", "mapeamento_de", "reconhecer",
     "recuperar", "texto_de_html",
 ]

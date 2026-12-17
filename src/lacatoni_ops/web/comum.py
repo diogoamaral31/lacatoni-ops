@@ -1,6 +1,8 @@
 """O que as rotas partilham: ligação, utilizador da sessão, armazém e acesso a propostas."""
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 from collections.abc import Iterator
 from typing import Annotated
@@ -62,6 +64,13 @@ def get_user(conn: Conn, request: Request, x_utilizador: Annotated[str | None, H
 
 
 User = Annotated[Utilizador, Depends(get_user)]
+
+
+def dados_base64(texto: str) -> bytes:
+    try:
+        return base64.b64decode(texto, validate=True)
+    except binascii.Error as e:
+        raise ValueError("ficheiro mal codificado") from e
 
 
 def proposta_ou_404(conn: psycopg.Connection, u: Utilizador, pid: int) -> tuple[int, str, str, int]:
