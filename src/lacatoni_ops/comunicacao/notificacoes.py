@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date, timedelta
+from typing import Any
 
 import psycopg
 
@@ -17,9 +18,20 @@ MAPA = {
     "maquete_entregue": ("maquete_entregue", "comercial", "Maquete entregue"),
     "maquete_cancelada": ("maquete_cancelada", "design", "Pedido de maquete cancelado"),
     "skus_gerados": ("skus_por_validar", "validador_sku", "SKUs por validar"),
+    "skus_rejeitados": ("skus_rejeitados", "comercial", "SKUs rejeitados"),
     "excecao_sage": ("excecao_sage", "comercial", "Exceção no registo no Sage"),
 }
 MAX_TENTATIVAS = 5
+
+
+def _corpo(tipo: str, assunto: str, numero: str | None, dados: dict[str, Any]) -> str:
+    base = f"{assunto} na proposta {numero}."
+    if tipo != "skus_rejeitados":
+        return base
+    codigos = list(dados.get("codigos", ()))
+    resto = f" e mais {len(codigos) - 10}" if len(codigos) > 10 else ""
+    return (f"{base} {', '.join(codigos[:10])}{resto}. Motivo ({dados.get('tipo_erro')}: {dados.get('motivo')})."
+            " Corrige o artigo e gera os SKUs outra vez.")
 
 
 def projetar_notificacoes(conn: psycopg.Connection) -> int:
@@ -29,11 +41,11 @@ def projetar_notificacoes(conn: psycopg.Connection) -> int:
     guardrail = is_enabled(conn, "sku.aprovacao_humana")
     with conn.transaction():
         rows = conn.execute(
-            "SELECT e.id, e.tipo, e.proposta_id, p.numero, p.comercial_id FROM evento e"
+            "SELECT e.id, e.tipo, e.proposta_id, p.numero, p.comercial_id, e.dados FROM evento e"
             " LEFT JOIN proposta p ON p.id = e.proposta_id WHERE e.tipo = ANY(%s)"
             " AND NOT EXISTS (SELECT 1 FROM notificacao n WHERE n.chave = 'evt:' || e.id) ORDER BY e.id",
             (list(MAPA),)).fetchall()
-        for eid, tipo, pid, numero, comercial in rows:
+        for eid, tipo, pid, numero, comercial, dados in rows:
             if tipo == "skus_gerados" and not guardrail:
                 continue
             ntipo, papel, assunto = MAPA[tipo]
@@ -41,7 +53,7 @@ def projetar_notificacoes(conn: psycopg.Connection) -> int:
                 "INSERT INTO notificacao (chave, tipo, proposta_id, destinatario_papel, destinatario_id,"
                 " assunto, corpo) VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (chave) DO NOTHING",
                 (f"evt:{eid}", ntipo, pid, papel, comercial if papel == "comercial" else None,
-                 f"{assunto}: {numero or ''}".strip(), f"{assunto} na proposta {numero}.")).rowcount
+                 f"{assunto}: {numero or ''}".strip(), _corpo(tipo, assunto, numero, dados))).rowcount
     return criadas
 
 

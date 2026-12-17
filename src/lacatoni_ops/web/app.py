@@ -658,12 +658,8 @@ class Validacao(BaseModel):
 
 @router.post("/skus/validar")
 def validar(body: Validacao, conn: Conn, u: User) -> dict[str, int]:
-    aprovadores = {r[0] for r in conn.execute(
-        "SELECT DISTINCT v.decidida_por FROM linha_sku ls JOIN proposta_linha l ON l.id = ls.linha_id"
-        " JOIN proposta_versao v ON v.id = l.versao_id WHERE ls.sku_id = ANY(%s)", (body.ids,))}
-    n = cat.validar_skus(conn, sku_ids=body.ids, acao=body.acao, validador=u,
-                         aprovador_da_versao_id=u.id if u.id in aprovadores else None,
-                         motivo=body.motivo, tipo_erro=body.tipo_erro)
+    n = com.validar_skus_das_versoes(conn, sku_ids=body.ids, acao=body.acao, validador=u,
+                                     motivo=body.motivo, tipo_erro=body.tipo_erro)
     return {"validados": n}
 
 

@@ -5,12 +5,14 @@ um artigo rejeitado (PE-115) é um ato do comercial dono da proposta.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import uuid4
 
 import psycopg
 
 from lacatoni_ops.catalogo import (
     FLAG_GUARDRAIL,
+    AcaoValidacao,
     EntradaSku,
     ErroGeracao,
     carregar_catalogos,
@@ -22,6 +24,7 @@ from lacatoni_ops.catalogo import (
     garantir_molde,
     gerar,
     materializar,
+    validar_skus,
 )
 from lacatoni_ops.platform.authz import Acao, Utilizador, exigir, exigir_dono
 from lacatoni_ops.platform.flags import is_enabled
@@ -29,7 +32,7 @@ from lacatoni_ops.platform.flags import is_enabled
 from .clientes import prefixos_do_cliente
 from .estados import EstadoVersao
 from .eventos import emitir_evento
-from .servico import Conflito, _bloquear_proposta, _versao, alteracao_em_curso
+from .servico import Conflito, _bloquear_proposta, _versao, alteracao_em_curso, estado_proposta_db
 
 
 class VerificacaoPendente(Exception):
@@ -117,6 +120,34 @@ def gerar_skus_da_versao(conn: psycopg.Connection, *, versao_id: int,
                       versao_id=versao_id, de=None, para=None, autor=None,
                       dados={"n": len(ids), "aa": aa})
         return {**feitos, **ids}
+
+
+def validar_skus_das_versoes(conn: psycopg.Connection, *, sku_ids: Sequence[int], acao: AcaoValidacao,
+                             validador: Utilizador, motivo: str | None = None, tipo_erro: str | None = None) -> int:
+    """Validação humana de um lote (PE-115): quem aprovou uma das versões não a valida. Uma rejeição
+    emite um evento por proposta, para o comercial saber o que corrigir."""
+    ids = list(sku_ids)
+    with conn.transaction():
+        aprovou = conn.execute(
+            "SELECT 1 FROM linha_sku ls JOIN proposta_linha l ON l.id = ls.linha_id JOIN proposta_versao v"
+            " ON v.id = l.versao_id WHERE ls.sku_id = ANY(%s) AND v.decidida_por = %s LIMIT 1",
+            (ids, validador.id)).fetchone()
+        afetadas = conn.execute(
+            "SELECT v.proposta_id, v.id, array_agg(DISTINCT s.codigo ORDER BY s.codigo) FROM linha_sku ls"
+            " JOIN sku s ON s.id = ls.sku_id JOIN proposta_linha l ON l.id = ls.linha_id"
+            " JOIN proposta_versao v ON v.id = l.versao_id JOIN proposta p ON p.id = v.proposta_id"
+            " WHERE ls.sku_id = ANY(%s) AND v.estado = 'aprovada' AND p.cancelada_em IS NULL"
+            " GROUP BY v.proposta_id, v.id ORDER BY v.proposta_id", (ids,)).fetchall()
+        antes = {pid: estado_proposta_db(conn, pid) for pid, _, _ in afetadas}
+        n = validar_skus(conn, sku_ids=ids, acao=acao, validador=validador,
+                         aprovador_da_versao_id=validador.id if aprovou else None, motivo=motivo, tipo_erro=tipo_erro)
+        if acao == AcaoValidacao.REJEITAR:
+            for pid, vid, codigos in afetadas:
+                emitir_evento(conn, tipo="skus_rejeitados", chave=uuid4().hex, proposta_id=pid, versao_id=vid,
+                              de=antes[pid], para=estado_proposta_db(conn, pid), autor=validador.id,
+                              dados={"codigos": codigos, "motivo": (motivo or "").strip(),
+                                     "tipo_erro": (tipo_erro or "").strip()})
+        return n
 
 
 def _rejeitados(conn: psycopg.Connection, versao_id: int, pedido_artigo_id: int | None = None) -> bool:

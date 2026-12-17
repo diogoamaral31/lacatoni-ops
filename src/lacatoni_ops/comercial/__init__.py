@@ -58,6 +58,7 @@ from .geracao import (
     VerificacaoPendente,
     corrigir_artigo,
     gerar_skus_da_versao,
+    validar_skus_das_versoes,
 )
 from .personalizacoes import (
     Aviso,
@@ -108,7 +109,7 @@ __all__ = [
     "PrefixosCliente", "definir_prefixos_do_cliente", "prefixos_do_cliente", "prefixos_dos_clientes",
     "RespostaCliente", "ResultadoResposta", "TipoResposta", "VersaoNaoResolvida", "diff_para_decisao",
     "registar_resposta", "resolver_versao", "versao_anterior", "trocar_pedido_artigo",
-    "ErrosGeracao", "VerificacaoPendente", "corrigir_artigo", "gerar_skus_da_versao",
+    "ErrosGeracao", "VerificacaoPendente", "corrigir_artigo", "validar_skus_das_versoes", "gerar_skus_da_versao",
     "carregar_factos_em_lote", "ConflitoEdicao", "abrir_edicao", "adicionar_grelha", "editar_linha", "remover_linha", "revisao_da_versao",
     "Aviso", "Divergencia", "ImportacaoInvalida", "PreVisualizacao", "PrecoRequerAprovacao",
     "PrecoSugerido", "RelatorioPersonalizacoes", "aplicar_preco_de_tabela", "definir_preco_linha",
