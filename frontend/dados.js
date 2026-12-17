@@ -2,7 +2,7 @@
 // estado: feito | parcial | pendente | bloqueado
 window.ESTADO = {
   atualizado: "2026-12-16",
-  testes: 1151, cobertura: 92, migracoes: 21,
+  testes: 1197, cobertura: 93, migracoes: 24,
   tickets: [
     // S1
     ["S1 · Fundações", "PE-001", "Medir baselines dos KPIs no pico", "bloqueado", "Precisa da leitura do Sage e do pico (dez–jan)."],
@@ -26,17 +26,17 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-105", "Diff entre versões", "feito", "Motor, propriedade e visualização no editor, com a maquete."],
     ["F1 · Propostas", "PE-106", "Tabela de preços", "feito", "Importação tudo-ou-nada, vigências, teto de edição."],
     ["F1 · Propostas", "PE-107", "Editor de proposta", "parcial", "Grelha cor × tamanho, edição de linhas, diff e edição simultânea feitos; falta medir 10 linhas em ≤ 5 min com 2 comerciais."],
-    ["F1 · Propostas", "PE-108", "Pipeline comercial", "feito", "Pipeline com estado, espera, horas úteis, limiares e filtros; nº de pedidos à base constante com 2 000 propostas. Estados erro Sage e em produção só aparecem com a Bridge (PE-201)."],
+    ["F1 · Propostas", "PE-108", "Pipeline comercial", "feito", "Pipeline com estado, espera, horas úteis, limiares e filtros; nº de pedidos à base constante com 2 000 propostas. O estado em produção só aparece com a ligação à produção (PE-210)."],
     ["F1 · Propostas", "PE-109", "Pesquisa e pedido de artigo novo", "feito", "Pesquisa registada, pedido com motivo."],
     ["F1 · Propostas", "PE-110", "Tarefas de Design e maquetes", "feito", "Maquetes imutáveis, C10, tempo em design, cancelar e trocar o artigo; cancelar a proposta avisa o Design."],
     ["F1 · Propostas", "PE-111", "Object storage", "feito", "Hash, tipo, limites, URLs temporários."],
     ["F1 · Propostas", "PE-112", "PDF da versão e envio", "parcial", "PDF, pré-visualização, envio idempotente; falta o adaptador Graph."],
     ["F1 · Propostas", "PE-113", "Registo da resposta do cliente", "feito", "C01, C02, C03; nunca aprovação parcial."],
-    ["F1 · Propostas", "PE-114", "Gerador de SKU", "feito", "10 000 casos de propriedades; reutiliza vs colide."],
-    ["F1 · Propostas", "PE-115", "Guardrail de aprovação de SKUs", "feito", "Segregação, KN4, duas pessoas para desligar; um SKU rejeitado é anulado e gera-se outro."],
+    ["F1 · Propostas", "PE-114", "Gerador de SKU", "feito", "10 000 casos de propriedades; reutiliza vs colide; a administração define os prefixos de cada cliente."],
+    ["F1 · Propostas", "PE-115", "Guardrail de aprovação de SKUs", "feito", "Segregação, KN4, duas pessoas para desligar; um SKU rejeitado é anulado, o comercial é avisado e gera-se outro."],
     ["F1 · Propostas", "PE-116", "Validação de personalizações", "feito", "NOME/NUMC contra quantidades."],
     ["F1 · Propostas", "PE-117", "Canais e notificações", "parcial", "Portas, outbox, worker periódico com espera crescente e canal in-app; falta o adaptador Graph/email."],
-    ["F1 · Propostas", "PE-118", "Instrumentação e painel de KPIs", "parcial", "Página de indicadores e baselines: KN2, KN4, KN7, KN8, KN9, KP4, KI3R, KI7, KI8; faltam os do Sage e o resto dos KI."],
+    ["F1 · Propostas", "PE-118", "Instrumentação e painel de KPIs", "parcial", "Página de indicadores e baselines: KN2, KN4, KN7, KN8, KN9, KP4 (verificado todos os dias), KI3R, KI7, KI8; faltam os do Sage e o resto dos KI."],
     ["F1 · Propostas", "PE-119", "Calendário útil", "feito", "Feriados, fim de semana, hora de Lisboa."],
     ["F1 · Propostas", "PE-120", "Exportação Excel para o Sage", "bloqueado", "Depende do PE-005."],
     ["F1 · Propostas", "PE-121", "Piloto F1", "pendente", "Depois da interface."],
@@ -48,7 +48,9 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-127", "Segredos e cofre", "parcial", "Segredos por ficheiro, rotação sem downtime, produção recusa dev; falta o cofre real."],
     // F2..F5 agrupados
     ["F1 · Propostas", "PE-212", "Backup e restauro", "parcial", "PITR, scripts, runbook e ensaio numa base vazia; falta produção e restauro por outra pessoa."],
-    ["F2 · Sage 100c", "PE-201…216", "Outbox, Bridge, handlers, confirmação, cutover", "bloqueado", "Toda a fase depende da empresa de testes do Sage."],
+    ["F2 · Sage 100c", "PE-201", "Fila de comandos para o Sage", "parcial", "Feita e desligada: falta quem assine os comandos e fechar o formato com a empresa de testes."],
+    ["F2 · Sage 100c", "PE-202", "API da Bridge", "parcial", "Feita e testada com uma Bridge falsa; faltam o certificado do dispositivo e os testes em C#."],
+    ["F2 · Sage 100c", "PE-203…216", "Bridge, handlers, confirmação, cutover", "bloqueado", "Depende da empresa de testes do Sage."],
     ["F3 · LLM em shadow", "PE-301", "Ingestão de N caixas", "parcial", "Feito com uma caixa falsa; falta o Graph e medir com caixas reais."],
     ["F3 · LLM em shadow", "PE-302", "Correlação mensagem → proposta", "parcial", "Cabeçalhos, token e thread; KI7 por medir no golden set."],
     ["F3 · LLM em shadow", "PE-303", "Triagem", "feito", "Criar, associar ou descartar com motivo; correção regista o erro."],
