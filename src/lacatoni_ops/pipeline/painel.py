@@ -4,8 +4,8 @@ quantas horas úteis, e um realce por limiares configuráveis por estado.
 O estado calcula-se em lote (poucos pedidos, sem N+1). "Desde quando" é a data do último evento de
 *transição* da proposta (ou a criação); eventos que não mudam o estado (preço editado, lembrete,
 dúvida, flag...) não repõem o relógio. Limites conhecidos: a validação de SKUs só deixa rasto na
-auditoria, por isso o tempo em `a_registar_sage` conta desde a geração dos SKUs; `erro_sage` e
-`em_producao` não se derivam antes de existir a Bridge (PE-201). As propostas não canceladas
+auditoria, por isso o tempo em `a_registar_sage` conta desde a geração dos SKUs; `em_producao`
+não se deriva antes de haver ligação à produção (PE-210). As propostas não canceladas
 carregam-se todas e filtram-se em Python: aceitável ao volume atual (medido em test_pipeline).
 """
 from __future__ import annotations
@@ -26,7 +26,8 @@ EP = EstadoProposta
 # Eventos que mudam o estado de uma proposta (os outros não repõem o relógio da espera).
 EVENTOS_DE_TRANSICAO = ("proposta_criada", "versao_criada", "versao_enviada", "versao_decidida",
                         "versao_substituida", "maquete_pedida", "maquete_entregue", "skus_gerados",
-                        "skus_rejeitados", "proposta_cancelada", "alteracao_desistida")
+                        "skus_rejeitados", "proposta_cancelada", "alteracao_desistida",
+                        "proposta_registada", "excecao_sage")
 LIMITE_HORAS = 10_000.0
 # Estados em que a proposta ainda precisa de alguém; o resto (cancelada, registada, em produção) sai do pipeline.
 ATIVOS = (EP.EM_PREPARACAO, EP.AGUARDA_DESIGN, EP.AGUARDA_CLIENTE, EP.A_CODIFICAR,

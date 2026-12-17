@@ -98,15 +98,20 @@ def carregar_factos(
         " AND desistida_em IS NULL)",
         (proposta_id, proposta_id))]
     validados_db = bool(validacoes) and all(v in ("aprovado", "corrigido") for v in validacoes)
-    registada = bool(conn.execute("SELECT EXISTS (SELECT 1 FROM proposta_sage_doc WHERE proposta_id = %s"
-                                  " AND estado = 'ATIVO')", (proposta_id,)).fetchone()[0])  # type: ignore[index]
+    # da versão mais recente: numa alteração (C04), o documento da anterior não regista a nova
+    registada, erro = conn.execute(
+        "WITH u AS (SELECT id FROM proposta_versao WHERE proposta_id = %s AND desistida_em IS NULL"
+        " ORDER BY n DESC LIMIT 1)"
+        " SELECT EXISTS (SELECT 1 FROM proposta_sage_doc d JOIN u ON u.id = d.versao_id WHERE d.estado = 'ATIVO'),"
+        " EXISTS (SELECT 1 FROM proposta_sage_erro e JOIN u ON u.id = e.versao_id)",
+        (proposta_id,)).fetchone() or (False, False)
     return FactosProposta(
         cancelada=row[0], versao_rascunho=row[1], versao_pendente=row[2],
         mais_recente_aprovada=row[3], artigos_novos=row[4], skus_gerados=row[5],
         skus_validados=ext.skus_validados or validados_db,
         skus_rejeitados="rejeitado" in validacoes,
         guardrail_ativa=ext.guardrail_ativa and is_enabled(conn, "sku.aprovacao_humana"),
-        sem_maquete=ext.sem_maquete, erro_sage=ext.erro_sage, registada=ext.registada or registada,
+        sem_maquete=ext.sem_maquete, erro_sage=ext.erro_sage or erro, registada=ext.registada or registada,
         em_producao=ext.em_producao)
 
 
@@ -115,7 +120,7 @@ def carregar_factos_em_lote(
 ) -> dict[int, FactosProposta]:
     """Os mesmos factos de `carregar_factos`, para muitas propostas numa só consulta (pipeline).
     `sem_maquete` fica a falso: é um fact do Design, que o junta (design.estados_em_lote).
-    `erro_sage` e `em_producao` ficam a falso até existir a Bridge (PE-201): `registada` vem de `proposta_sage_doc`."""
+    `em_producao` fica a falso até haver ligação à produção (PE-210)."""
     if not proposta_ids:
         return {}
     guardrail = is_enabled(conn, "sku.aprovacao_humana")
@@ -126,7 +131,8 @@ def carregar_factos_em_lote(
                EXISTS (SELECT 1 FROM proposta_versao WHERE proposta_id = p.id AND estado = 'pendente'),
                coalesce(u.estado = 'aprovada', false),
                coalesce(a.novos, 0), coalesce(a.sem_sku, 0), coalesce(v.validacoes, '{}'),
-               EXISTS (SELECT 1 FROM proposta_sage_doc d WHERE d.proposta_id = p.id AND d.estado = 'ATIVO')
+               EXISTS (SELECT 1 FROM proposta_sage_doc d WHERE d.versao_id = u.id AND d.estado = 'ATIVO'),
+               EXISTS (SELECT 1 FROM proposta_sage_erro e WHERE e.versao_id = u.id)
         FROM proposta p
         LEFT JOIN LATERAL (SELECT id, estado FROM proposta_versao WHERE proposta_id = p.id
                            AND desistida_em IS NULL ORDER BY n DESC LIMIT 1) u ON true
@@ -142,10 +148,11 @@ def carregar_factos_em_lote(
         WHERE p.id = ANY(%s)
         """, (list(proposta_ids),)).fetchall()
     out: dict[int, FactosProposta] = {}
-    for pid, cancelada, rasc, pend, aprov, novos, sem_sku, validacoes, registada in rows:
+    for pid, cancelada, rasc, pend, aprov, novos, sem_sku, validacoes, registada, erro in rows:
         out[int(pid)] = FactosProposta(
             cancelada=cancelada, versao_rascunho=rasc, versao_pendente=pend, mais_recente_aprovada=aprov,
             artigos_novos=novos > 0, skus_gerados=novos > 0 and sem_sku == 0,
             skus_validados=bool(validacoes) and all(x in ("aprovado", "corrigido") for x in validacoes),
-            skus_rejeitados="rejeitado" in validacoes, guardrail_ativa=guardrail, registada=registada)
+            skus_rejeitados="rejeitado" in validacoes, guardrail_ativa=guardrail, registada=registada,
+            erro_sage=erro)
     return out

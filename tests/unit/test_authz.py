@@ -33,7 +33,8 @@ ESPERADO = {
     Papel.VALIDADOR_SKU: {Acao.VALIDAR_SKU, Acao.VER_PROPOSTA},
     Papel.PLANEAMENTO: {Acao.VER_PROPOSTA},
     Papel.ADMINISTRACAO: {Acao.GERIR_CATALOGOS, Acao.GERIR_PRECOS, Acao.GERIR_PIPELINE, Acao.ALTERAR_FLAG,
-                          Acao.GERIR_UTILIZADORES, Acao.VER_AUDITORIA, Acao.VER_PROPOSTA},
+                          Acao.GERIR_UTILIZADORES, Acao.VER_AUDITORIA, Acao.VER_PROPOSTA,
+                          Acao.GERIR_BRIDGE},
 }
 
 

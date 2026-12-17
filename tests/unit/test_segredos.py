@@ -107,7 +107,7 @@ def test_previous_secret_is_read_from_env() -> None:
 def test_app_cannot_sign_commands_without_a_kms() -> None:
     from lacatoni_ops.platform.segredos import AssinadorIndisponivel
     with pytest.raises(AssinadorIndisponivel):
-        SemAssinador().assinar(proposta_id=1, versao_id=1, payload_hash="x")
+        SemAssinador().assinar(proposta_numero="LAC-P-2026-0001", versao_n=1, payload_hash="x", nonce="n")
 
 
 def test_secret_file_saved_by_windows_with_a_bom_is_read_clean(tmp_path: Path) -> None:

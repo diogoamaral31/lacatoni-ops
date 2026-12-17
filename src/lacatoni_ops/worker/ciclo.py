@@ -21,6 +21,7 @@ from lacatoni_ops.kpi import verificar_kp4
 from lacatoni_ops.operacao import alertas_da_operacao
 from lacatoni_ops.platform.janela import hoje
 from lacatoni_ops.platform.storage import ArmazemObjetos
+from lacatoni_ops.sage import expirar_leases, sincronizar_pendentes
 
 LOG = logging.getLogger("lacatoni.worker")
 _LOCK = 117
@@ -64,7 +65,12 @@ def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObje
         if valor := verificar_kp4(conn, hoje()):
             LOG.error("KP4: decisões sem autor humano", extra={"valor": valor})
 
-    passos: list[tuple[str, Callable[[], None]]] = [("KP4", verificar), ("alertas", alertar), ("notificações", notificar), ("retenção", reter)]
+    def sage() -> None:
+        expirar_leases(conn)
+        sincronizar_pendentes(conn)
+
+    passos: list[tuple[str, Callable[[], None]]] = [
+        ("KP4", verificar), ("Sage", sage), ("alertas", alertar), ("notificações", notificar), ("retenção", reter)]
     if fonte is not None:
         passos.insert(0, ("ingestão", lambda: ingerir(fonte)))
     try:

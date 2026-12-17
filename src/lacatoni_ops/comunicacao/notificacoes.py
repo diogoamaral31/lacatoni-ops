@@ -26,6 +26,8 @@ MAX_TENTATIVAS = 5
 
 def _corpo(tipo: str, assunto: str, numero: str | None, dados: dict[str, Any]) -> str:
     base = f"{assunto} na proposta {numero}."
+    if tipo == "excecao_sage" and dados.get("mensagem"):
+        return f"{base} {dados['mensagem']}"
     if tipo != "skus_rejeitados":
         return base
     codigos = list(dados.get("codigos", ()))

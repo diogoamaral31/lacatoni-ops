@@ -187,6 +187,7 @@ async function proposta(id, versao) {
   $("#main").innerHTML = `<a href="#/propostas" class="small mut">← Propostas</a>
     <div class="top"><div><h1><span class="mono">${esc(d.numero)}</span> ${pill(d.estado)}</h1><p class="sub">${esc(d.cliente)}${d.e_dono ? " · a tua proposta" : ""}</p>
     <div class="steps">${ORDEM.map((e, i) => `<span class="${d.estado === e ? "on" : i < idx ? "done" : ""}">${ESTADOS[e][0]}</span>`).join("")}</div></div><div class="row">${acoes.join("")}</div></div>
+    ${d.sage_bloqueio ? `<div class="banner"><b>Ainda não seguiu para o Sage:</b> ${esc(d.sage_bloqueio)}</div>` : ""}
     <div class="tabs">${d.versoes.map(x => `<span class="tab ${x.id === d.versao ? "on" : ""}" data-v="${x.id}">v${x.n} · ${VERSAO[x.estado][0]}</span>`).join("")}</div>
     <div class="grid2"><div>
       <div class="card"><div class="top" style="margin:0 0 8px"><h2>Linhas · ${esc(v ? v.tipo : "")} ${v && v.aa ? `<span class="pill ok">AA ${esc(v.aa)}</span>` : ""}</h2>

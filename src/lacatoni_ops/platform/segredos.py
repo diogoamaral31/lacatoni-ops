@@ -132,13 +132,19 @@ class AssinadorIndisponivel(RuntimeError):
 
 class AssinadorComandos(Protocol):
     """Quem assina os comandos para a Bridge (D20). A chave vive no cofre/KMS, nunca na app: a app
-    só pede a assinatura de `payload_hash` ligado a proposta e versão."""
+    só pede a assinatura de `payload_hash` ligado a proposta, versão e `nonce`. Assina-se o número da
+    proposta, e não ids internos, porque é o que a Bridge vê e pode verificar."""
 
-    def assinar(self, *, proposta_id: int, versao_id: int, payload_hash: str) -> str: ...
+    def assinar(self, *, proposta_numero: str, versao_n: int, payload_hash: str, nonce: str) -> str: ...
 
 
 class SemAssinador:
     """Por omissão a app não consegue assinar: falha de forma explícita em vez de usar uma chave local."""
 
-    def assinar(self, *, proposta_id: int, versao_id: int, payload_hash: str) -> str:
-        raise AssinadorIndisponivel("não há KMS configurado para assinar comandos (PE-201)")
+    def assinar(self, *, proposta_numero: str, versao_n: int, payload_hash: str, nonce: str) -> str:
+        raise AssinadorIndisponivel("não há KMS configurado para assinar os comandos do Sage")
+
+
+def assinador_do_ambiente() -> AssinadorComandos:
+    """Ainda não há KMS escolhido: liga-se aqui quando houver."""
+    return SemAssinador()

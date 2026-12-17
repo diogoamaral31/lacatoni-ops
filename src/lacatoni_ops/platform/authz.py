@@ -32,6 +32,7 @@ class Acao(StrEnum):
     ALTERAR_FLAG = "alterar_flag"
     GERIR_UTILIZADORES = "gerir_utilizadores"
     VER_AUDITORIA = "ver_auditoria"
+    GERIR_BRIDGE = "gerir_bridge"
 
 
 P = Papel
@@ -52,6 +53,7 @@ MATRIZ: dict[Acao, frozenset[Papel]] = {
     A.ALTERAR_FLAG: frozenset({P.ADMINISTRACAO}),
     A.GERIR_UTILIZADORES: frozenset({P.ADMINISTRACAO}),
     A.VER_AUDITORIA: frozenset({P.ADMINISTRACAO}),
+    A.GERIR_BRIDGE: frozenset({P.ADMINISTRACAO}),
 }
 
 # Quem vê propostas de qualquer comercial (o comercial só vê as suas).

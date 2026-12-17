@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lacatoni Sage Bridge
-  version: 0.0.1-draft   # rascunho: não implementar a Bridge contra isto antes do PE-004
+  version: 0.0.2-draft   # rascunho: não implementar a Bridge contra isto antes do PE-004
   description: A Bridge só faz ligações de saída; todos os endpoints são chamados por ela.
 servers: [{url: https://ops.example.invalid/bridge/v0}]
 security: [{deviceToken: []}]   # mTLS + token de dispositivo de curta duração
@@ -42,18 +42,33 @@ paths:
         content: {application/json: {schema: {$ref: "#/components/schemas/Resultado"}}}
       responses:
         "204": {description: Aceite}
+        "404": {description: Comando desconhecido}
         "409": {description: FALHADO tardio de um lease antigo é rejeitado; CONFIRMADO tardio com a referência certa é conciliado}
   /leituras/{tipo}:
     post:
       operationId: leitura
       summary: Encomendas, artigos ou clientes lidos do Sage. A app trata-os como não confiáveis.
       parameters: [{name: tipo, in: path, required: true, schema: {enum: [encomendas, artigos, clientes]}}]
+      requestBody:
+        content: {application/json: {schema: {$ref: "#/components/schemas/Leitura"}}}
       responses: {"204": {description: Aceite}}
   /heartbeat:
     post:
       operationId: heartbeat
       summary: 1 por minuto; sem heartbeat durante 5 min dispara alerta
-      responses: {"204": {description: ok}}
+      responses:
+        "200":
+          description: O que a Bridge tem de ler já, por referência, para desfazer resultados incertos
+          content: {application/json: {schema: {type: object, required: [ler], properties: {ler: {type: array, items: {
+            type: object, required: [tipo, referencia], properties: {
+              tipo: {enum: [encomendas, artigos]}, referencia: {type: string}}}}}}}}
+  /token:
+    post:
+      operationId: rodarToken
+      summary: Token novo (72 h). O atual vale até o novo ser usado pela primeira vez.
+      responses:
+        "200": {description: Token novo, content: {application/json: {schema: {type: object, required: [token],
+          properties: {token: {type: string}}}}}}
 components:
   securitySchemes:
     deviceToken: {type: http, scheme: bearer}
@@ -68,10 +83,31 @@ components:
       properties:
         lease_token: {type: integer}
         estado: {enum: [CONFIRMADO, FALHADO]}
-        ref_sage: {type: string}
+        referencia: {type: string, description: "Obrigatória em CONFIRMADO: código do artigo ou ref_externa"}
+        ref_sage: {type: string, description: "Obrigatória em CONFIRMADO; num artigo é o próprio código"}
         erro:
           type: object
           required: [classe, mensagem]
           properties:
             classe: {enum: [transitorio, definitivo, resultado_desconhecido]}
             mensagem: {type: string}
+    Leitura:
+      type: object
+      required: [itens]
+      properties:
+        itens:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            required: [referencia]
+            properties:
+              referencia: {type: string, description: "Código do artigo, ref_externa da encomenda ou código do cliente"}
+              ref_sage: {type: string}
+              total: {type: string, description: "Total sem IVA, decimal como texto; se vier, é conferido"}
+        nao_encontrados:
+          type: array
+          description: >-
+            Referências procuradas que não existem (documentos anulados não contam). Só se envia depois de a
+            chamada COM em dúvida ter terminado, senão a escrita podia repetir-se.
+          items: {type: string}

@@ -28,7 +28,9 @@ def test_sku_flag_is_on_by_default_and_change_is_audited(conn: psycopg.Connectio
     assert flags.is_enabled(conn, "sku.aprovacao_humana") is True
     flags.set_flag(conn, "sku.aprovacao_humana", False, autor="ana")
     assert flags.is_enabled(conn, "sku.aprovacao_humana") is False
-    assert conn.execute("SELECT atualizado_por FROM feature_flag").fetchone() == ("ana",)
+    assert conn.execute("SELECT atualizado_por FROM feature_flag WHERE nome = 'sku.aprovacao_humana'"
+                        ).fetchone() == ("ana",)
+    assert flags.is_enabled(conn, "sage.escrita") is False                     # a escrita no Sage nasce desligada
     with pytest.raises(KeyError):
         flags.is_enabled(conn, "nao.existe")
     with pytest.raises(ValueError):

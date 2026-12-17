@@ -15,8 +15,8 @@
     "depende_de": {"type": "array", "items": {"type": "integer"}},
     "lease_token": {"type": "integer"},
     "idempotency_key": {"type": "string"},
-    "payload_hash": {"type": "string", "description": "sha256 do payload canónico"},
-    "assinatura": {"type": "string", "description": "Assinatura sobre proposta+versão+payload_hash+nonce; chave fora da app (D20)"},
+    "payload_hash": {"type": "string", "description": "sha256 (hex) do payload em JSON canónico: chaves ordenadas, sem espaços, UTF-8"},
+    "assinatura": {"type": "string", "description": "Assinatura sobre proposta_numero+versao_n+payload_hash+nonce; chave fora da app (D20)"},
     "nonce": {"type": "string", "description": "anti-replay"},
     "emitido_em": {"type": "string", "format": "date-time"},
     "contract_version": {"type": "string"},
@@ -51,7 +51,8 @@
             "tipo": {"enum": ["artigo", "personalizacao"]},
             "codigo": {"type": "string", "description": "SKU ou NOME/NUMC/PUBC… (a seguir à peça)"},
             "qtd": {"type": "integer", "minimum": 1},
-            "preco_unit": {"type": "string", "description": "decimal como texto"}
+            "preco_unit": {"type": "string", "description": "decimal como texto"},
+            "valor": {"type": "string", "description": "texto da personalização (nome, número)", "x-pendente-pe004": "onde se escreve no Sage"}
           }}},
         "campos_exigidos_pelo_sage": {"x-pendente-pe004": "data de entrega, condições, descontos, IVA, série"}
       }

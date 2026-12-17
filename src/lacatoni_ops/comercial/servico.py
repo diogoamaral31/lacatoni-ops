@@ -314,7 +314,6 @@ def cancelar_proposta(
         emitir_evento(conn, tipo="proposta_cancelada", chave=str(proposta_id),
                       proposta_id=proposta_id, de=antes, para=EstadoProposta.CANCELADA,
                       autor=autor.id, dados={"motivo": motivo.strip()})
-        # TODO(PE-201): cancelar os sage_comando PENDENTE (politica_comando_em_voo).
 
 
 __all__ = ["Conflito", "Decisao", "ErroComercial", "ExcecaoAprovacao", "PropostaRef",

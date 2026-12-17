@@ -16,7 +16,7 @@ from lacatoni_ops.platform.alertas import (
     alertas_da_fila,
     alertas_de_credenciais,
 )
-from lacatoni_ops.sage import alertas_do_sage
+from lacatoni_ops.sage import alertas_da_bridge, alertas_do_sage
 
 
 def alertas_da_operacao(conn: psycopg.Connection, *, expiram: dict[str, date], erros_5xx: float = 0) -> list[Alerta]:
@@ -37,4 +37,4 @@ def alertas_da_operacao(conn: psycopg.Connection, *, expiram: dict[str, date], e
     if kp4 and kp4[1]:
         out.append(Alerta("decisoes_sem_autor", Gravidade.CRITICO, f"KP4: {kp4[1]} "
                           f"{'decisão' if kp4[1] == 1 else 'decisões'} sem autor humano (verificado a {kp4[0]:%d-%m-%Y})"))
-    return out + alertas_do_sage(conn)
+    return out + alertas_do_sage(conn) + alertas_da_bridge(conn)

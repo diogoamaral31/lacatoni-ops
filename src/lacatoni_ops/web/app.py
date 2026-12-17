@@ -29,7 +29,7 @@ from lacatoni_ops import catalogo as cat
 from lacatoni_ops import comercial as com
 from lacatoni_ops import comunicacao as cm
 from lacatoni_ops import design as des
-from lacatoni_ops import kpi
+from lacatoni_ops import kpi, sage
 from lacatoni_ops import pipeline as pipe
 from lacatoni_ops.operacao import alertas_da_operacao
 from lacatoni_ops.platform import alertas as alr
@@ -56,7 +56,8 @@ from lacatoni_ops.platform.storage import (
     cabecalhos_descarga,
 )
 
-from . import admin, auth, correio
+from . import admin, auth, bridge, correio
+from .bridge import com_sage
 from .comum import Conn, User
 from .comum import proposta_ou_404 as _proposta_ou_404
 from .comum import url_da_base as _url
@@ -254,7 +255,7 @@ def detalhe_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -
         "linhas": _linhas(conn, alvo[0]) if alvo else [],
         "revisao": com.revisao_da_versao(conn, alvo[0]) if alvo else None,
         "diff": _diff_json(conn, des.diff_para_decisao(conn, alvo[0])) if alvo else None,
-        "tarefas": tarefas, "eventos": eventos,
+        "tarefas": tarefas, "eventos": eventos, "sage_bloqueio": sage.bloqueio_do_registo(conn, pid),
     }
 
 
@@ -464,7 +465,8 @@ class Resposta(BaseModel):
 @router.post("/propostas/{pid}/resposta")
 def resposta(pid: int, body: Resposta, conn: Conn, u: User) -> dict[str, Any]:
     _proposta_ou_404(conn, u, pid)
-    r = com.registar_resposta(conn, proposta_id=pid, autor=u, resposta=com.RespostaCliente(**body.model_dump()))
+    with com_sage(conn, pid):
+        r = com.registar_resposta(conn, proposta_id=pid, autor=u, resposta=com.RespostaCliente(**body.model_dump()))
     return {"versao_id": r.versao_id, "tipo": r.tipo.value, "nova_versao_id": r.nova_versao_id}
 
 
@@ -475,14 +477,16 @@ class Cancelar(BaseModel):
 @router.post("/propostas/{pid}/cancelar")
 def cancelar(pid: int, body: Cancelar, conn: Conn, u: User) -> dict[str, str]:
     _proposta_ou_404(conn, u, pid)
-    des.cancelar_proposta(conn, proposta_id=pid, motivo=body.motivo, autor=u)
+    with com_sage(conn, pid):
+        des.cancelar_proposta(conn, proposta_id=pid, motivo=body.motivo, autor=u)
     return {"estado": des.estado_proposta(conn, pid).value}
 
 
 @router.post("/propostas/{pid}/desistir-alteracao")
 def desistir_alteracao(pid: int, body: Cancelar, conn: Conn, u: User) -> dict[str, str]:
     _proposta_ou_404(conn, u, pid)
-    des.desistir_alteracao(conn, proposta_id=pid, motivo=body.motivo, autor=u)
+    with com_sage(conn, pid):
+        des.desistir_alteracao(conn, proposta_id=pid, motivo=body.motivo, autor=u)
     return {"estado": des.estado_proposta(conn, pid).value}
 
 
@@ -490,9 +494,10 @@ def desistir_alteracao(pid: int, body: Cancelar, conn: Conn, u: User) -> dict[st
 def gerar_skus(vid: int, conn: Conn, u: User) -> dict[str, Any]:
     pid, _, _ = _versao_info(conn, vid)
     _proposta_ou_404(conn, u, pid)
-    # TODO(PE-201): a verificação no Sage (C11) passa a vir do job; em desenvolvimento assume-se OK.
+    # TODO(PE-203): a verificação no Sage (C11) passa a vir da Bridge; em desenvolvimento assume-se OK.
     ok = os.environ.get("LACATONI_SAGE_VERIFICADO", "1") == "1"
-    ids = com.gerar_skus_da_versao(conn, versao_id=vid, verificacao_sage_ok=ok)
+    with com_sage(conn, pid):
+        ids = com.gerar_skus_da_versao(conn, versao_id=vid, verificacao_sage_ok=ok)
     return {"skus": len(ids), "estado": des.estado_proposta(conn, pid).value}
 
 
@@ -658,8 +663,12 @@ class Validacao(BaseModel):
 
 @router.post("/skus/validar")
 def validar(body: Validacao, conn: Conn, u: User) -> dict[str, int]:
-    n = com.validar_skus_das_versoes(conn, sku_ids=body.ids, acao=body.acao, validador=u,
-                                     motivo=body.motivo, tipo_erro=body.tipo_erro)
+    propostas = [r[0] for r in conn.execute(
+        "SELECT DISTINCT v.proposta_id FROM linha_sku ls JOIN proposta_linha l ON l.id = ls.linha_id"
+        " JOIN proposta_versao v ON v.id = l.versao_id WHERE ls.sku_id = ANY(%s)", (list(body.ids),))]
+    with com_sage(conn, *propostas):
+        n = com.validar_skus_das_versoes(conn, sku_ids=body.ids, acao=body.acao, validador=u,
+                                         motivo=body.motivo, tipo_erro=body.tipo_erro)
     return {"validados": n}
 
 
@@ -843,6 +852,8 @@ def criar_app() -> FastAPI:
     app.include_router(correio.router)
     app.include_router(admin.router)
     app.include_router(auth.router)
+    app.include_router(bridge.router)
+    app.include_router(bridge.gestao)
     configurar_logging()
     proximo_aviso = 0.0       # no máximo uma tentativa de aviso por minuto
 
