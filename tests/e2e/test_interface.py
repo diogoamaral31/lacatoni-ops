@@ -246,6 +246,20 @@ def test_a_rejected_sku_is_corrected_and_generated_again(page: Page, conn: psyco
     expect(page.locator("#main")).not_to_contain_text("o prefixo é o do clube")
 
 
+def test_administrator_sets_the_prefix_of_a_client(page: Page) -> None:
+    entrar(page, "Admin Lacatoni")
+    page.locator('#nav a[href="#/clientes"]').click()
+    linha = page.locator("#main tr", has_text="Cliente Novo, Lda.")
+    expect(linha).to_contain_text("sem prefixo")
+    linha.get_by_role("button", name="Editar").click()
+    page.locator("#pxa").select_option("LC")
+    page.locator("#pxa").select_option("MT")
+    page.locator('[data-tira="LC"]').click()
+    page.locator("#dialog #ok").click()
+    aviso(page, "Prefixos gravados")
+    expect(linha.locator(".pill")).to_have_text("MT")
+
+
 def test_administrator_creates_and_deactivates_a_user(page: Page) -> None:
     entrar(page, "Admin Lacatoni")
     page.locator('#nav a[href="#/utilizadores"]').click()

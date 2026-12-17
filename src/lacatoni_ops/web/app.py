@@ -12,6 +12,7 @@ import logging
 import os
 import time
 import uuid
+from dataclasses import asdict
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -36,6 +37,7 @@ from lacatoni_ops.platform.authz import (
     Acao,
     Recusado,
     Utilizador,
+    exigir,
     pode,
     pode_ver_proposta,
 )
@@ -96,6 +98,21 @@ def me(conn: Conn, u: User) -> dict[str, Any]:
 def clientes(conn: Conn, u: User) -> list[dict[str, Any]]:
     return [{"id": r[0], "nome": r[1], "codigo_sage": r[2]} for r in conn.execute(
         "SELECT id, nome, codigo_sage FROM cliente WHERE ativo ORDER BY nome")]
+
+
+@router.get("/clientes/prefixos")
+def clientes_prefixos(conn: Conn, u: User, q: str = "") -> list[dict[str, Any]]:
+    exigir(u, Acao.GERIR_CATALOGOS)
+    return [asdict(c) for c in com.prefixos_dos_clientes(conn, texto=q)]
+
+
+class PrefixosDoCliente(BaseModel):
+    prefixos: Annotated[list[Annotated[str, Field(max_length=8)]], Field(max_length=50)]
+
+
+@router.put("/clientes/{cid}/prefixos")
+def definir_prefixos(cid: int, body: PrefixosDoCliente, conn: Conn, u: User) -> dict[str, list[str]]:
+    return {"prefixos": list(com.definir_prefixos_do_cliente(conn, cliente_id=cid, prefixos=body.prefixos, autor=u))}
 
 
 @router.get("/catalogos")
@@ -500,9 +517,7 @@ def pesquisa(conn: Conn, u: User, molde: str | None = None, malha: str | None = 
              texto: str | None = None, cliente_id: int | None = None) -> dict[str, Any]:
     prefixos = None
     if cliente_id:
-        prefixos = [r[0] for r in conn.execute(
-            "SELECT x.codigo FROM cliente_prefixo cp JOIN prefixo x ON x.id = cp.prefixo_id"
-            " WHERE cp.cliente_id = %s", (cliente_id,))]
+        prefixos = list(com.prefixos_do_cliente(conn, cliente_id))
     r = cat.pesquisar_e_registar(conn, utilizador_id=u.id, molde=molde or None, malha=malha or None,
                                  cor=cor or None, texto=texto or None, prefixos=prefixos)
     return {"pesquisa_id": r.id, "total": r.candidatos,

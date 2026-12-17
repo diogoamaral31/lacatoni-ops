@@ -26,6 +26,7 @@ from lacatoni_ops.catalogo import (
 from lacatoni_ops.platform.authz import Acao, Utilizador, exigir, exigir_dono
 from lacatoni_ops.platform.flags import is_enabled
 
+from .clientes import prefixos_do_cliente
 from .estados import EstadoVersao
 from .eventos import emitir_evento
 from .servico import Conflito, _bloquear_proposta, _versao, alteracao_em_curso
@@ -41,11 +42,18 @@ class ErrosGeracao(Exception):
         self.erros = erros
 
 
-def _prefixo_do_cliente(conn: psycopg.Connection, proposta_id: int) -> str | None:
-    rows = conn.execute(
-        "SELECT x.codigo FROM cliente_prefixo cp JOIN prefixo x ON x.id = cp.prefixo_id"
-        " JOIN proposta p ON p.cliente_id = cp.cliente_id WHERE p.id = %s", (proposta_id,)).fetchall()
-    return rows[0][0] if len(rows) == 1 else None
+def _prefixos_da_proposta(conn: psycopg.Connection, proposta_id: int) -> tuple[str, ...]:
+    row = conn.execute("SELECT cliente_id FROM proposta WHERE id = %s", (proposta_id,)).fetchone()
+    return prefixos_do_cliente(conn, int(row[0])) if row else ()
+
+
+def _em_falta(malha: str | None, prefixo: str | None, do_cliente: tuple[str, ...]) -> str:
+    faltas = [] if malha else ["falta a malha no pedido de artigo"]
+    if not prefixo:
+        faltas.append(f"o cliente tem vários prefixos ({', '.join(do_cliente)}): escolhe um em Corrigir artigo"
+                      if do_cliente else "o cliente não tem prefixo: a administração define-o em Clientes,"
+                                         " ou escolhe-se em Corrigir artigo")
+    return "; ".join(faltas)
 
 
 def gerar_skus_da_versao(conn: psycopg.Connection, *, versao_id: int,
@@ -75,15 +83,14 @@ def gerar_skus_da_versao(conn: psycopg.Connection, *, versao_id: int,
             return feitos
         if not verificacao_sage_ok:
             raise VerificacaoPendente("verificação no Sage pendente: os códigos não foram confirmados livres")
-        prefixo_cliente = _prefixo_do_cliente(conn, pid)
+        do_cliente = _prefixos_da_proposta(conn, pid)
         entradas: list[EntradaSku] = []
         erros: list[ErroGeracao] = []
         for _lid, key, pedido, cor, tam, _ in por_fazer:
             d = dados_pedido(conn, pedido)
-            prefixo = d.prefixo or prefixo_cliente
+            prefixo = d.prefixo or (do_cliente[0] if len(do_cliente) == 1 else None)
             if not prefixo or not d.malha:
-                erros.append(ErroGeracao("sem_registo", "faltam prefixo ou malha no pedido de artigo",
-                                         linha_key=key))
+                erros.append(ErroGeracao("sem_registo", _em_falta(d.malha, prefixo, do_cliente), linha_key=key))
                 continue
             entradas.append(EntradaSku(key, prefixo, garantir_molde(conn, pedido), d.malha, cor, tam))
         if erros:

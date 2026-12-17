@@ -68,7 +68,7 @@ async function arrancar() {
   CAT = await api("/catalogos");
   const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/triagem", "Triagem", () => pode("editar_proposta")], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
     ["#/design", "Design", () => pode("gerir_tarefa_design") || pode("editar_proposta")], ["#/skus", "SKUs a validar", () => pode("validar_sku")],
-    ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/utilizadores", "Utilizadores", () => pode("gerir_utilizadores")], ["#/kpis", "KPIs", () => true], ["#/notificacoes", "Notificações", () => true]];
+    ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/clientes", "Clientes", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/utilizadores", "Utilizadores", () => pode("gerir_utilizadores")], ["#/kpis", "KPIs", () => true], ["#/notificacoes", "Notificações", () => true]];
   $("#nav").innerHTML = nav.filter(n => n[2]()).map(n => `<a href="${n[0]}" data-h="${n[0]}">${n[1]}</a>`).join("");
   $("#me").innerHTML = `<b>${esc(ME.nome)}</b><small>${esc(ME.papeis.join(", "))}</small><a href="#" id="sair" class="small">Terminar sessão</a>`;
   $("#sair").onclick = async e => { e.preventDefault(); localStorage.removeItem("uid");
@@ -81,7 +81,7 @@ window.addEventListener("hashchange", () => { if (ME && ME.nome) rota(); });
 const rotas = [[/^#\/propostas\/(\d+)$/, p => proposta(+p[1])], [/^#\/propostas$/, () => listaPropostas()], [/^#\/artigos$/, () => artigos()],
   [/^#\/design$/, () => design()], [/^#\/skus$/, () => skus()], [/^#\/precos$/, () => precos()], [/^#\/kpis$/, () => kpis()],
   [/^#\/notificacoes$/, () => notificacoes()], [/^#\/pipeline$/, () => pipeline()], [/^#\/catalogos$/, () => catalogosAdmin()],
-  [/^#\/alertas$/, () => alertasPagina()], [/^#\/utilizadores$/, () => utilizadores()], [/^#\/triagem$/, () => triagem()]];
+  [/^#\/clientes$/, () => clientesPrefixos()], [/^#\/alertas$/, () => alertasPagina()], [/^#\/utilizadores$/, () => utilizadores()], [/^#\/triagem$/, () => triagem()]];
 async function rota() {
   clearInterval(POLL);
   const h = location.hash || "#/propostas";
@@ -465,6 +465,30 @@ async function catalogosAdmin() {
   $$("[data-ed]").forEach(b => { b.onclick = () => { const v = vs.find(x => x.codigo === b.dataset.ed);
     modal(`<h2>Editar ${esc(v.codigo)}</h2>${form(v)}<div class="row"><button class="btn p" id="ok">Guardar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
       $("#ok", m).onclick = () => agir(async () => { await api(`/manutencao/catalogos/${CATSEL}/${v.codigo}`, {method: "PATCH", body: corpo(m)}); fechar(); catalogosAdmin(); }, "Guardado"); }); }; });
+}
+
+// ------------------------------------------------------------ prefixos dos clientes (PE-114)
+let CLIQ = "";
+async function clientesPrefixos() {
+  const cs = await api("/clientes/prefixos?q=" + encodeURIComponent(CLIQ));
+  $("#main").innerHTML = `<h1>Clientes</h1><p class="sub">O prefixo XX entra no código de cada artigo novo. Com um só prefixo, os SKUs usam-no sozinhos; com vários, o comercial escolhe em cada artigo. Mudar aqui não altera SKUs já gerados.</p>
+    <div class="card"><input id="cq" placeholder="Pesquisar nome ou código Sage…" value="${esc(CLIQ)}" style="max-width:280px;margin-bottom:10px">
+    ${cs.length ? `<table><tr><th>Cliente</th><th>Código Sage</th><th>Prefixos</th><th></th></tr>
+    ${cs.map(c => `<tr><td>${esc(c.nome)}</td><td class="mono">${esc(c.codigo_sage || "—")}</td><td>${c.prefixos.map(p => `<span class="pill mut">${esc(p)}</span>`).join(" ") || '<span class="pill warn">sem prefixo</span>'}</td>
+      <td class="num"><button class="btn s" data-px="${c.id}">Editar</button></td></tr>`).join("")}</table>${cs.length >= 100 ? '<p class="small mut">Mostram-se 100 clientes: pesquisa para ver os outros.</p>' : ""}` : '<div class="empty">Nenhum cliente.</div>'}</div>`;
+  $("#cq").onchange = e => { CLIQ = e.target.value; clientesPrefixos(); };
+  $$("[data-px]").forEach(b => { b.onclick = () => agir(async () => {
+    CAT = await api("/catalogos");                       // pode ter sido criado um prefixo entretanto
+    const c = cs.find(x => x.id === +b.dataset.px); let sel = [...c.prefixos];
+    modal(`<h2>Prefixos de ${esc(c.nome)}</h2><div id="pxs" style="margin-bottom:10px"></div>
+      <div class="f"><label>Acrescentar</label><select id="pxa">${optCat("prefixo", 1)}</select></div><p class="small mut">Os prefixos criam-se em Catálogos.</p>
+      <div class="row"><button class="btn p" id="ok">Gravar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+      const mostrar = () => {
+        $("#pxs", m).innerHTML = sel.map(p => `<span class="pill">${esc(p)} <a href="#" data-tira="${esc(p)}" title="Retirar ${esc(p)}">×</a></span>`).join(" ") || '<span class="mut">sem prefixo</span>';
+        $$("[data-tira]", m).forEach(a => { a.onclick = e => { e.preventDefault(); sel = sel.filter(p => p !== a.dataset.tira); mostrar(); }; }); };
+      mostrar();
+      $("#pxa", m).onchange = e => { if (e.target.value && !sel.includes(e.target.value)) sel.push(e.target.value); e.target.value = ""; mostrar(); };
+      $("#ok", m).onclick = () => agir(async () => { await api(`/clientes/${c.id}/prefixos`, {method: "PUT", body: {prefixos: sel}}); fechar(); clientesPrefixos(); }, "Prefixos gravados"); }); }); });
 }
 
 // ------------------------------------------------------------ alertas (PE-126)

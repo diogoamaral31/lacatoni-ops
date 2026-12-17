@@ -2,6 +2,7 @@
 Ver docs/ARQUITETURA-PRE-ENCOMENDA.md, secções 3 e 4. API pública: só o que se exporta aqui."""
 from .clientes import (
     ClienteSage,
+    PrefixosCliente,
     ResultadoImportacao,
     adicionar_contacto,
     adicionar_dominio,
@@ -9,7 +10,10 @@ from .clientes import (
     clientes_sem_codigo_sage,
     contacto_pode_aprovar,
     contactos_do_cliente,
+    definir_prefixos_do_cliente,
     importar_clientes,
+    prefixos_do_cliente,
+    prefixos_dos_clientes,
     sugerir_clientes_por_email,
 )
 from .diff import (
@@ -101,6 +105,7 @@ from .servico import (
 )
 
 __all__ = [
+    "PrefixosCliente", "definir_prefixos_do_cliente", "prefixos_do_cliente", "prefixos_dos_clientes",
     "RespostaCliente", "ResultadoResposta", "TipoResposta", "VersaoNaoResolvida", "diff_para_decisao",
     "registar_resposta", "resolver_versao", "versao_anterior", "trocar_pedido_artigo",
     "ErrosGeracao", "VerificacaoPendente", "corrigir_artigo", "gerar_skus_da_versao",

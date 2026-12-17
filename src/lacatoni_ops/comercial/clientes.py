@@ -2,10 +2,13 @@
 "pode aprovar" (C18), e sugestão de cliente pelo remetente (C05: só sugere, nunca associa)."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 import psycopg
+
+from lacatoni_ops.platform.auditoria import registar
+from lacatoni_ops.platform.authz import Acao, Utilizador, exigir
 
 PAPEIS_CONTACTO = ("comprador", "aprovador", "financeiro", "design", "outro")
 # Domínios de serviços de email genéricos: não identificam um cliente.
@@ -125,3 +128,52 @@ def contactos_do_cliente(conn: psycopg.Connection, cliente_id: int) -> list[tupl
     return [(int(r[0]), str(r[1]), str(r[2]), bool(r[3])) for r in conn.execute(
         "SELECT id, nome, email, pode_aprovar FROM contacto_cliente WHERE cliente_id = %s AND ativo"
         " ORDER BY pode_aprovar DESC, nome", (cliente_id,))]
+
+
+@dataclass(frozen=True)
+class PrefixosCliente:
+    id: int
+    nome: str
+    codigo_sage: str | None
+    prefixos: tuple[str, ...]
+
+
+def prefixos_do_cliente(conn: psycopg.Connection, cliente_id: int) -> tuple[str, ...]:
+    return tuple(str(r[0]) for r in conn.execute(
+        "SELECT x.codigo FROM cliente_prefixo cp JOIN prefixo x ON x.id = cp.prefixo_id"
+        " WHERE cp.cliente_id = %s ORDER BY x.codigo", (cliente_id,)))
+
+
+def prefixos_dos_clientes(conn: psycopg.Connection, *, texto: str = "", limite: int = 100) -> list[PrefixosCliente]:
+    """Clientes ativos com os seus prefixos XX; os que ainda não têm nenhum aparecem primeiro."""
+    t = texto.strip().lower()
+    return [PrefixosCliente(int(r[0]), str(r[1]), r[2], tuple(r[3])) for r in conn.execute(
+        "SELECT c.id, c.nome, c.codigo_sage, coalesce(array_agg(x.codigo ORDER BY x.codigo)"
+        " FILTER (WHERE x.codigo IS NOT NULL), '{}') FROM cliente c"
+        " LEFT JOIN cliente_prefixo cp ON cp.cliente_id = c.id LEFT JOIN prefixo x ON x.id = cp.prefixo_id"
+        " WHERE c.ativo AND (%s = '' OR strpos(lower(c.nome), %s) > 0 OR strpos(lower(c.codigo_sage), %s) > 0)"
+        " GROUP BY c.id ORDER BY count(x.id) > 0, c.nome, c.id LIMIT %s", (t, t, t, limite))]
+
+
+def definir_prefixos_do_cliente(conn: psycopg.Connection, *, cliente_id: int, prefixos: Sequence[str],
+                                autor: Utilizador) -> tuple[str, ...]:
+    """Substitui a lista de prefixos do cliente (PE-114). Com um só, a geração de SKUs usa-o sozinha;
+    com vários, o comercial escolhe em cada artigo. Um prefixo desativado não se acrescenta, mas pode
+    ficar em quem já o tinha."""
+    exigir(autor, Acao.GERIR_CATALOGOS)
+    novos = tuple(sorted({p.strip().upper() for p in prefixos if p.strip()}))
+    with conn.transaction():
+        if conn.execute("SELECT 1 FROM cliente WHERE id = %s FOR UPDATE", (cliente_id,)).fetchone() is None:
+            raise LookupError(f"cliente {cliente_id} não existe")
+        antes = prefixos_do_cliente(conn, cliente_id)
+        if novos == antes:
+            return antes
+        ativos = {r[0] for r in conn.execute("SELECT codigo FROM prefixo WHERE ativo AND codigo = ANY(%s)", (list(novos),))}
+        if maus := [p for p in novos if p not in ativos and p not in antes]:
+            raise ValueError(f"prefixo inexistente ou inativo no catálogo: {', '.join(maus)}")
+        conn.execute("DELETE FROM cliente_prefixo WHERE cliente_id = %s", (cliente_id,))
+        conn.execute("INSERT INTO cliente_prefixo (cliente_id, prefixo_id)"
+                     " SELECT %s, id FROM prefixo WHERE codigo = ANY(%s)", (cliente_id, list(novos)))
+        registar(conn, utilizador_id=autor.id, acao="cliente.prefixos", objeto_tipo="cliente",
+                 objeto_id=cliente_id, dados={"de": list(antes), "para": list(novos)})
+    return novos
