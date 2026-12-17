@@ -77,6 +77,15 @@ def _contexto(conn: psycopg.Connection, versao_id: int) -> tuple[int, int, str, 
     return int(row[0]), int(row[1]), str(row[2]), str(row[3]), int(row[4]), str(row[5])
 
 
+def _exigir_viva(conn: psycopg.Connection, proposta_id: int) -> None:
+    """Nada sai para o cliente numa proposta cancelada. Bloqueia-a: um cancelamento em simultâneo ou já
+    se vê aqui, ou espera que o envio fique marcado."""
+    row = conn.execute("SELECT cancelada_em IS NOT NULL FROM proposta WHERE id = %s FOR UPDATE",
+                       (proposta_id,)).fetchone()
+    if row is None or row[0]:
+        raise Conflito("proposta cancelada: não se envia nada ao cliente")
+
+
 def _linhas_pdf(conn: psycopg.Connection, versao_id: int) -> tuple[LinhaPdf, ...]:
     pers: dict[int, list[str]] = {}
     for lid, cod, val in conn.execute(
@@ -106,6 +115,7 @@ def preparar_envio(conn: psycopg.Connection, *, versao_id: int, para: str, autor
         pid, n, numero, cliente, cliente_id, estado = _contexto(conn, versao_id)
         dono = conn.execute("SELECT comercial_id FROM proposta WHERE id = %s", (pid,)).fetchone()
         exigir_dono(autor, int(dono[0]) if dono else -1)
+        _exigir_viva(conn, pid)
         if estado != EV.RASCUNHO:
             raise Conflito(f"a versão está {estado}: só se envia um rascunho")
         if not conn.execute("SELECT 1 FROM proposta_linha WHERE versao_id = %s LIMIT 1", (versao_id,)).fetchone():
@@ -154,7 +164,9 @@ def confirmar_envio(conn: psycopg.Connection, *, envio_id: int, autor: Utilizado
         if estado == "substituido":
             raise Conflito("esta pré-visualização foi substituída por outra mais recente")
         if estado != "enviado_canal":
-            pid, _, _, _, _, est_versao = _contexto(conn, versao_id)
+            pid = _contexto(conn, versao_id)[0]
+            _exigir_viva(conn, pid)
+            est_versao = _contexto(conn, versao_id)[5]        # lida já com a proposta bloqueada
             if est_versao != EV.RASCUNHO:
                 raise Conflito(f"a versão está {est_versao}: já não se envia")
             if _conteudo_hash(conn, versao_id) != conteudo_hash:

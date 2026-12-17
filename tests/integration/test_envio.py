@@ -10,10 +10,14 @@ import pytest
 
 from lacatoni_ops.comercial import (
     Conflito,
+    Decisao,
     adicionar_contacto,
     adicionar_linha,
+    cancelar_proposta,
     criar_proposta,
     criar_versao,
+    decidir_versao,
+    desistir_alteracao,
     registar_resposta,
 )
 from lacatoni_ops.comercial import RespostaCliente as Resp
@@ -186,3 +190,25 @@ def test_new_article_needs_a_delivered_mockup_and_embeds_it(conn: psycopg.Connec
     assert p.maquetes == 1
     e.confirmar(p.envio_id)
     assert list(maquetes_da_versao(conn, e.v).values()) and e.estado() == "pendente"
+
+
+def test_a_cancelled_proposal_sends_nothing_to_the_customer(e: E) -> None:
+    p = e.preparar()
+    cancelar_proposta(e.conn, proposta_id=e.pid, motivo="desistiu", autor=e.ana)
+    with pytest.raises(Conflito, match="cancelada"):
+        e.confirmar(p.envio_id)
+    with pytest.raises(Conflito, match="cancelada"):
+        e.preparar()
+    assert e.canal.enviadas == {}
+    assert e.conn.execute("SELECT estado FROM envio_versao").fetchall() == [("preparado",)]
+
+
+def test_an_abandoned_change_sends_nothing_to_the_customer(e: E) -> None:
+    e.confirmar(e.preparar().envio_id)
+    decidir_versao(e.conn, versao_id=e.v, decisao=Decisao.APROVAR, autor=e.ana, evidencia="ok")
+    e.v = criar_versao(e.conn, proposta_id=e.pid, autor=e.ana)
+    p = e.preparar()
+    desistir_alteracao(e.conn, proposta_id=e.pid, motivo="fica como estava", autor=e.ana)
+    with pytest.raises(Conflito, match="desistida"):
+        e.confirmar(p.envio_id)
+    assert len(e.canal.enviadas) == 1
