@@ -29,7 +29,7 @@ Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 
 
 def cookie_seguro() -> bool:
-    return em_producao() or os.environ.get("LACATONI_ENTRA_REDIRECT_URI", "").startswith("https://")
+    return em_producao() or os.environ.get("LACATONI_HTTPS") == "1"
 
 
 def nome_do_cookie() -> str:
@@ -53,7 +53,7 @@ def _utilizador(conn: psycopg.Connection, uid: int) -> Utilizador:
 
 
 def get_user(conn: Conn, request: Request, x_utilizador: Annotated[str | None, Header()] = None) -> Utilizador:
-    """A sessão do login Microsoft; em desenvolvimento, também o cabeçalho `X-Utilizador`."""
+    """A sessão do login; em desenvolvimento, também o cabeçalho `X-Utilizador`."""
     token = request.cookies.get(nome_do_cookie())
     if token and (uid := utilizador_da_sessao(conn, token)) is not None:
         exigir_cabecalho_da_app(request)

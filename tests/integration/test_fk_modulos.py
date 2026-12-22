@@ -10,7 +10,7 @@ pytestmark = pytest.mark.db
 
 TABELA_MODULO = {
     "job": "platform", "feature_flag": "platform", "utilizador": "platform",
-    "utilizador_papel": "platform", "sessao": "platform", "login_pendente": "platform", "auditoria": "platform", "schema_migration": "platform",
+    "utilizador_papel": "platform", "sessao": "platform", "convite": "platform", "desafio_login": "platform", "codigo_recuperacao": "platform", "tentativa_login": "platform", "login_pendente": "platform", "auditoria": "platform", "schema_migration": "platform",
     "sku": "catalogo", "pedido_artigo": "catalogo",
     "cliente": "comercial", "proposta_sequencia": "comercial", "proposta": "comercial",
     "proposta_versao": "comercial", "proposta_linha": "comercial", "personalizacao": "comercial",

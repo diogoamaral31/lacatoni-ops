@@ -2,7 +2,8 @@
 administração e tudo fica na auditoria.
 
 O primeiro administrador não se pode criar pela app (ninguém entraria para o fazer):
-`python -m lacatoni_ops.platform.utilizadores --admin email nome`."""
+`python -m lacatoni_ops.platform.utilizadores --admin email nome`. A mesma linha de comandos dá um link novo
+(`--convite email`) ou repõe o segundo fator (`--repor-2fa email`) se a única pessoa da administração perder o acesso."""
 from __future__ import annotations
 
 import argparse
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 
 import psycopg
 
+from . import acesso
 from .auditoria import registar
 from .authz import Acao, Papel, Recusado, Utilizador, exigir
 from .db import database_url
@@ -28,6 +30,8 @@ class Ficha:
     nome: str
     ativo: bool
     papeis: tuple[str, ...]
+    senha: bool = False            # já definiu a palavra-passe
+    dois_fatores: bool = False     # configurou a app autenticadora
 
 
 def _email(valor: str) -> str:
@@ -52,9 +56,10 @@ def _papeis(valores: Collection[str]) -> set[Papel]:
 
 
 def listar(conn: psycopg.Connection) -> list[Ficha]:
-    return [Ficha(int(r[0]), str(r[1]), str(r[2]), bool(r[3]), tuple(r[4])) for r in conn.execute(
+    return [Ficha(int(r[0]), str(r[1]), str(r[2]), bool(r[3]), tuple(r[4]), bool(r[5]), bool(r[6])) for r in conn.execute(
         "SELECT u.id, u.email, u.nome, u.ativo,"
-        " coalesce(array_agg(p.papel ORDER BY p.papel) FILTER (WHERE p.papel IS NOT NULL), '{}')"
+        " coalesce(array_agg(p.papel ORDER BY p.papel) FILTER (WHERE p.papel IS NOT NULL), '{}'),"
+        " u.senha_hash IS NOT NULL, u.totp_nonce IS NOT NULL"
         " FROM utilizador u LEFT JOIN utilizador_papel p ON p.utilizador_id = u.id"
         " GROUP BY u.id ORDER BY u.ativo DESC, u.nome, u.id")]
 
@@ -111,9 +116,9 @@ def atualizar(conn: psycopg.Connection, *, utilizador_id: int, autor: Utilizador
                      (novo_nome, ativo, utilizador_id))
         if novos is not None:
             _gravar_papeis(conn, utilizador_id, novos)
-        if ativo is False:  # as sessões acabam e a conta Microsoft volta a ligar-se ao reativar
+        promovido = novos is not None and Papel.ADMINISTRACAO in novos and Papel.ADMINISTRACAO.value not in antes.papeis
+        if ativo is False or promovido:     # quem passa a administrar volta a entrar, já com o segundo fator
             conn.execute("DELETE FROM sessao WHERE utilizador_id = %s", (utilizador_id,))
-            conn.execute("UPDATE utilizador SET entra_oid = NULL WHERE id = %s", (utilizador_id,))
         registar(conn, utilizador_id=autor.id, acao="utilizador_alterado", objeto_tipo="utilizador",
                  objeto_id=utilizador_id,
                  dados={"antes": {"ativo": antes.ativo, "papeis": list(antes.papeis)},
@@ -140,18 +145,38 @@ def criar_primeiro_admin(conn: psycopg.Connection, *, email: str, nome: str) -> 
         return existente.id
 
 
+def _por_email(conn: psycopg.Connection, email: str) -> int:
+    row = conn.execute("SELECT id FROM utilizador WHERE lower(email) = %s AND ativo", (_email(email),)).fetchone()
+    if row is None:
+        raise LookupError(f"não há um utilizador ativo com o email {email}")
+    return int(row[0])
+
+
+def _link(token: str) -> str:
+    return f"link para definir a palavra-passe (72 h, uso único): <endereço da app>/#/definir/{token}"
+
+
 def correr(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m lacatoni_ops.platform.utilizadores", description=__doc__)
-    parser.add_argument("--admin", nargs=2, metavar=("EMAIL", "NOME"), required=True,
-                        help="cria o primeiro administrador")
+    grupo = parser.add_mutually_exclusive_group(required=True)
+    grupo.add_argument("--admin", nargs=2, metavar=("EMAIL", "NOME"), help="cria o primeiro administrador")
+    grupo.add_argument("--convite", metavar="EMAIL", help="novo link para definir a palavra-passe")
+    grupo.add_argument("--repor-2fa", metavar="EMAIL", help="no próximo login configura outra vez a app autenticadora")
     args = parser.parse_args(argv)
     try:
         with psycopg.connect(database_url(), autocommit=True) as conn:
-            uid = criar_primeiro_admin(conn, email=args.admin[0], nome=args.admin[1])
-    except (Recusado, ValueError) as exc:
+            if args.admin:
+                uid = criar_primeiro_admin(conn, email=args.admin[0], nome=args.admin[1])
+                print(f"administrador criado (utilizador {uid})")
+                print(_link(acesso.criar_convite(conn, utilizador_id=uid, autor=None)))
+            elif args.convite:
+                print(_link(acesso.criar_convite(conn, utilizador_id=_por_email(conn, args.convite), autor=None)))
+            else:
+                acesso.repor_segundo_fator(conn, utilizador_id=_por_email(conn, args.repor_2fa), autor=None)
+                print("segundo fator reposto: configura-se no próximo login")
+    except (Recusado, ValueError, LookupError) as exc:
         print(f"falhou: {exc}", file=sys.stderr)
         return 1
-    print(f"administrador criado (utilizador {uid})")
     return 0
 
 

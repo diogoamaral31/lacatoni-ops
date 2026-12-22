@@ -42,26 +42,77 @@ const pode = a => ME.pode.includes(a), papel = p => ME.papeis.includes(p);
 const optCat = (k, vazio) => (vazio ? '<option value="">—</option>' : "") + CAT[k].map(c => `<option value="${esc(c.codigo)}">${esc(c.codigo)} · ${esc(c.nome)}</option>`).join("");
 
 // ------------------------------------------------------------ sessão
-const ERROS_DE_LOGIN = {
-  "sem-acesso": "A tua conta Microsoft não tem acesso a esta app. Pede a um administrador que te crie como utilizador.",
-  "recusado": "Não foi possível confirmar a tua conta. Tenta outra vez."};
+// PE-008 / ADR-0005: login próprio; a administração confirma com a app autenticadora.
+const erroLogin = e => { $("#erro-login").textContent = e.message; };
+function ecraLogin(html) { $("#login").hidden = false; $("#shell").hidden = true; $("#login").innerHTML = `<h1>Lacatoni · Pré-encomenda</h1>${html}`; }
 async function entrar() {
+  const convite = location.hash.match(/^#\/definir\/([\w-]+)$/);
+  if (convite) return definirSenha(convite[1]);
   const id = localStorage.getItem("uid");
-  ME = id ? {id} : null;                       // sem uid, vale a sessão do login Microsoft (cookie)
+  ME = id ? {id} : null;                       // sem uid, vale a sessão do login (cookie)
   try { ME = await api("/me"); return arrancar(); } catch { localStorage.removeItem("uid"); ME = null; }
-  let como = {sso: false, dev: false}, us = [];
-  try { como = await api("/auth/estado"); if (como.dev) us = await api("/dev/utilizadores"); } catch { /* o ecrã diz que não há login */ }
-  const erro = ERROS_DE_LOGIN[new URLSearchParams(location.search).get("erro")];
-  $("#login").hidden = false; $("#shell").hidden = true;
-  $("#login").innerHTML = `<h1>Lacatoni · Pré-encomenda</h1>
-    ${erro ? `<p class="sub" id="erro-login">${esc(erro)}</p>` : ""}
-    ${como.sso ? '<p><a class="btn p" id="entrar-ms" href="/api/auth/login">Entrar com Microsoft</a></p>' : ""}
-    ${!como.sso && !como.dev ? '<p class="empty">O login ainda não está configurado.</p>' : ""}
-    ${como.dev ? `<p class="sub">Ambiente de desenvolvimento: escolhe com quem queres entrar.</p>
+  let como = {dev: false}, us = [];
+  try { como = await api("/auth/estado"); if (como.dev) us = await api("/dev/utilizadores"); } catch { /* o formulário chega */ }
+  ecraLogin(`<form id="fl" class="card" style="max-width:380px">
+      <div class="f"><label for="le">Email</label><input id="le" type="email" autocomplete="username" required></div>
+      <div class="f"><label for="ls">Palavra-passe</label><input id="ls" type="password" autocomplete="current-password" required></div>
+      <button class="btn p" id="entrar">Entrar</button>
+      <p id="erro-login" class="small" style="color:var(--bad)" role="alert"></p>
+      <p class="small mut">Esqueceste-te da palavra-passe? Pede um link novo à administração.</p></form>
+    ${como.dev ? `<p class="sub">Ambiente de desenvolvimento: também podes escolher com quem entrar.</p>
     <div class="users">${us.map(u => `<button class="user" data-id="${u.id}"><b>${esc(u.nome)}</b>
     <div class="mut small">${esc(u.papeis.join(", ") || "sem papel")}</div></button>`).join("") ||
-    '<p class="empty">Sem utilizadores. Corre o seed (scripts/seed_demo.py).</p>'}</div>` : ""}`;
+    '<p class="empty">Sem utilizadores. Corre o seed (scripts/seed_demo.py).</p>'}</div>` : ""}`);
   $$(".user").forEach(b => b.onclick = () => { localStorage.setItem("uid", b.dataset.id); entrar(); });
+  $("#fl").onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      const r = await api("/auth/entrar", {method: "POST", body: {email: $("#le").value, senha: $("#ls").value}});
+      return r.segundo_fator ? segundoFator(r) : entrar();
+    } catch (e) { erroLogin(e); }
+  };
+}
+function segundoFator(r) {
+  ecraLogin(`<form id="f2" class="card" style="max-width:460px">
+    ${r.configurar ? `<h2>Configura a app autenticadora</h2>
+      <p class="small">Quem administra a app confirma a entrada com um código do telemóvel. Instala o Google Authenticator ou o Microsoft Authenticator,
+      escolhe <b>adicionar conta</b> e <b>introduzir chave</b>, e escreve esta chave (ou toca <a href="${esc(r.uri)}">aqui</a>, no telemóvel):</p>
+      <p class="mono" id="segredo" style="font-size:16px;letter-spacing:.05em">${esc(r.segredo.match(/.{1,4}/g).join(" "))}</p>`
+      : '<h2>Código de confirmação</h2><p class="small">Escreve o código de 6 dígitos da app autenticadora, ou um dos códigos de recuperação.</p>'}
+    <div class="f"><label for="codigo">Código</label><input id="codigo" inputmode="numeric" autocomplete="one-time-code" required maxlength="12"></div>
+    <button class="btn p" id="confirmar">Confirmar</button>
+    <p id="erro-login" class="small" style="color:var(--bad)" role="alert"></p></form>`);
+  $("#codigo").focus();
+  $("#f2").onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      const c = await api("/auth/segundo-fator", {method: "POST", body: {desafio: r.desafio, codigo: $("#codigo").value}});
+      if (!c.codigos_recuperacao) return entrar();
+      ecraLogin(`<div class="card" style="max-width:460px"><h2>Códigos de recuperação</h2>
+        <p class="small">Guarda-os num sítio seguro, fora do telemóvel. Se o perderes, cada código serve uma vez para entrar. Não voltam a aparecer.</p>
+        <ol id="recuperacao" class="mono">${c.codigos_recuperacao.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+        <button class="btn p" id="continuar">Já os guardei</button></div>`);
+      $("#continuar").onclick = () => entrar();
+    } catch (e) { erroLogin(e); }
+  };
+}
+function definirSenha(token) {
+  ecraLogin(`<form id="fd" class="card" style="max-width:440px"><h2>Definir a palavra-passe</h2>
+    <p class="small mut">Usa uma frase com pelo menos 12 caracteres, por exemplo três ou quatro palavras. Não uses o teu nome, o email nem o nome da empresa.</p>
+    <div class="f"><label for="ns">Nova palavra-passe</label><input id="ns" type="password" autocomplete="new-password" minlength="12" required></div>
+    <div class="f"><label for="ns2">Repete a palavra-passe</label><input id="ns2" type="password" autocomplete="new-password" required></div>
+    <button class="btn p" id="definir">Gravar</button>
+    <p id="erro-login" class="small" style="color:var(--bad)" role="alert"></p></form>`);
+  $("#fd").onsubmit = async ev => {
+    ev.preventDefault();
+    if ($("#ns").value !== $("#ns2").value) return erroLogin(new Error("As duas palavras-passe não são iguais."));
+    try {
+      await api("/auth/definir-senha", {method: "POST", body: {token, senha: $("#ns").value}});
+      history.replaceState(null, "", "/");                  // o link já não serve: sai da barra de endereço
+      ecraLogin('<div class="card" style="max-width:440px"><p id="feito">Palavra-passe gravada. Já podes entrar.</p><button class="btn p" id="ir">Entrar</button></div>');
+      $("#ir").onclick = () => entrar();
+    } catch (e) { erroLogin(e); }
+  };
 }
 async function arrancar() {
   $("#login").hidden = true; $("#shell").hidden = false;
@@ -75,7 +126,7 @@ async function arrancar() {
     try { await api("/auth/sair", {method: "POST"}); } finally { location.href = "/"; } };
   rota();
 }
-window.addEventListener("hashchange", () => { if (ME && ME.nome) rota(); });
+window.addEventListener("hashchange", () => { if (/^#\/definir\//.test(location.hash)) entrar(); else if (ME && ME.nome) rota(); });
 
 // ------------------------------------------------------------ router
 const rotas = [[/^#\/propostas\/(\d+)$/, p => proposta(+p[1])], [/^#\/propostas$/, () => listaPropostas()], [/^#\/artigos$/, () => artigos()],
@@ -506,20 +557,30 @@ async function utilizadores() {
   const us = await api("/utilizadores"), nomePapel = Object.fromEntries(PAPEIS);
   $("#main").innerHTML = `<div class="top"><div><h1>Utilizadores</h1><p class="sub">Quem entra na app e o que pode fazer. Ninguém se apaga: desativa-se.</p></div><button class="btn p" id="novo">+ Novo utilizador</button></div>
     <div class="card"><table><tr><th>Nome</th><th>Email</th><th>Papéis</th><th></th></tr>
-    ${us.map(u => `<tr style="${u.ativo ? "" : "opacity:.5"}"><td>${esc(u.nome)}</td><td class="mono small">${esc(u.email)}</td><td>${u.papeis.map(p => `<span class="pill mut">${esc(nomePapel[p] || p)}</span>`).join(" ") || '<span class="mut">sem papel</span>'}</td>
-      <td class="num nowrap"><button class="btn s" data-eu="${u.id}">Editar</button>${u.id === +ME.id ? "" : ` <button class="btn s ${u.ativo ? "d" : ""}" data-au="${u.id}">${u.ativo ? "Desativar" : "Reativar"}</button>`}</td></tr>`).join("")}</table></div>`;
+    ${us.map(u => `<tr style="${u.ativo ? "" : "opacity:.5"}"><td>${esc(u.nome)}</td><td class="mono small">${esc(u.email)}</td><td>${u.papeis.map(p => `<span class="pill mut">${esc(nomePapel[p] || p)}</span>`).join(" ") || '<span class="mut">sem papel</span>'}
+      ${u.senha ? "" : ' <span class="pill warn">sem palavra-passe</span>'}${u.papeis.includes("administracao") ? (u.dois_fatores ? ' <span class="pill ok">2FA</span>' : ' <span class="pill mut">2FA por configurar</span>') : ""}</td>
+      <td class="num nowrap"><button class="btn s" data-eu="${u.id}">Editar</button> <button class="btn s" data-cv="${u.id}">Link de acesso</button>${u.dois_fatores ? ` <button class="btn s" data-r2="${u.id}">Repor 2FA</button>` : ""}${u.id === +ME.id ? "" : ` <button class="btn s ${u.ativo ? "d" : ""}" data-au="${u.id}">${u.ativo ? "Desativar" : "Reativar"}</button>`}</td></tr>`).join("")}</table></div>`;
+  const mostrarLink = (nome, token) => modal(`<h2>Link de acesso</h2><p class="small">Envia este link a ${esc(nome)}, por exemplo por WhatsApp. Serve uma vez, durante 72 horas, para definir a palavra-passe. Um link novo anula o anterior.</p>
+    <input id="link" readonly value="${esc(location.origin + "/#/definir/" + token)}"><div class="row" style="margin-top:12px"><button class="btn p" id="copiar">Copiar</button><button class="btn" onclick="fechar()">Fechar</button></div>`,
+    m => { $("#link", m).select(); $("#copiar", m).onclick = () => navigator.clipboard.writeText($("#link", m).value).then(() => toast("Copiado")); });
   const form = u => modal(`<h2>${u ? "Editar utilizador" : "Novo utilizador"}</h2>
     <div class="f"><label>Nome</label><input id="un" value="${u ? esc(u.nome) : ""}" maxlength="120"></div>
-    <div class="f"><label>Email (o da conta Microsoft)</label><input id="ue" type="email" value="${u ? esc(u.email) : ""}" ${u ? "disabled" : ""}></div>
+    <div class="f"><label>Email</label><input id="ue" type="email" value="${u ? esc(u.email) : ""}" ${u ? "disabled" : ""}></div>
     <div class="f"><label>Papéis</label>${PAPEIS.map(([k, n]) => `<label class="row"><input type="checkbox" class="up" value="${k}" style="width:auto" ${u && u.papeis.includes(k) ? "checked" : ""}> ${n}</label>`).join("")}</div>
     <div class="row"><button class="btn p" id="ok">Gravar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`,
   m => { $("#ok", m).onclick = () => agir(async () => {
     const body = {nome: $("#un", m).value, papeis: $$(".up", m).filter(c => c.checked).map(c => c.value)};
     if (u) await api(`/utilizadores/${u.id}`, {method: "PATCH", body});
-    else await api("/utilizadores", {method: "POST", body: {...body, email: $("#ue", m).value}});
+    else { const r = await api("/utilizadores", {method: "POST", body: {...body, email: $("#ue", m).value}}); await utilizadores(); return mostrarLink(body.nome, r.convite); }
     fechar(); utilizadores(); }, "Gravado"); });
   $("#novo").onclick = () => form(null);
   $$("[data-eu]").forEach(b => { b.onclick = () => form(us.find(u => u.id === +b.dataset.eu)); });
+  $$("[data-cv]").forEach(b => { b.onclick = () => agir(async () => {
+    const u = us.find(x => x.id === +b.dataset.cv), r = await api(`/utilizadores/${u.id}/convite`, {method: "POST"}); mostrarLink(u.nome, r.convite); }); });
+  $$("[data-r2]").forEach(b => { b.onclick = () => agir(async () => {
+    const u = us.find(x => x.id === +b.dataset.r2);
+    if (!confirm(`Repor a app autenticadora de ${u.nome}? Terá de a configurar no próximo login.`)) return;
+    await api(`/utilizadores/${u.id}/repor-2fa`, {method: "POST"}); utilizadores(); }, "2FA reposto"); });
   $$("[data-au]").forEach(b => { b.onclick = () => agir(async () => {
     const u = us.find(x => x.id === +b.dataset.au);
     await api(`/utilizadores/${u.id}`, {method: "PATCH", body: {ativo: !u.ativo}}); utilizadores(); }, "Atualizado"); });

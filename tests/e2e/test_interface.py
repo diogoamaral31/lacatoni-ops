@@ -16,14 +16,13 @@ import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
-from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
 import psycopg
 import pytest
 
 from lacatoni_ops import comercial as com
 from lacatoni_ops import design as des
+from lacatoni_ops.platform import totp
 from lacatoni_ops.platform.authz import Papel, Utilizador
 from lacatoni_ops.platform.storage import armazem_do_ambiente
 from lacatoni_ops.web import criar_app
@@ -34,9 +33,7 @@ if os.environ.get("LACATONI_E2E") != "1":
     pytest.skip("testes da interface: definir LACATONI_E2E=1", allow_module_level=True)
 
 import uvicorn  # noqa: E402
-from playwright.sync_api import Browser, ConsoleMessage, Page, Route, expect, sync_playwright  # noqa: E402
-
-from tests.integration.test_sso import ambiente, claims  # noqa: E402
+from playwright.sync_api import Browser, ConsoleMessage, Page, expect, sync_playwright  # noqa: E402
 
 pytestmark = pytest.mark.db
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
@@ -367,39 +364,45 @@ def test_administrator_creates_and_deactivates_a_user(page: Page) -> None:
     page.locator("#ue").fill("teresa@lacatoni.local")
     page.locator('.up[value="comercial"]').check()
     page.locator("#dialog #ok").click()
+    page.locator("#dialog .btn", has_text="Fechar").click()               # o link de acesso
     linha = page.locator("#main tr", has_text="Teresa Nova")
     expect(linha).to_contain_text("Comercial")
+    expect(linha).to_contain_text("sem palavra-passe")
     linha.get_by_role("button", name="Desativar").click()
     expect(linha.get_by_role("button", name="Reativar")).to_be_visible()
 
 
-def test_sign_in_with_microsoft_against_a_fake_provider(page: Page, servidor: str, conn: psycopg.Connection,
-                                                        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    falso = ambiente(monkeypatch, tmp_path, servidor)
-    conn.execute("UPDATE utilizador SET email = 'ana@lacatoni.pt' WHERE nome = 'Ana Comercial'")
-    quem: dict[str, Any] = {"preferred_username": "desconhecido@lacatoni.pt", "oid": "oid-outro"}
-
-    def microsoft(rota: Route) -> None:
-        """A app manda o browser para a Microsoft; o falso devolve-o logo ao callback."""
-        resposta = rota.fetch(max_redirects=0)
-        pedido = {k: v[0] for k, v in parse_qs(urlsplit(resposta.headers["location"]).query).items()}
-        falso.claims = claims(pedido["nonce"], **quem)
-        destino = f"/api/auth/callback?code=abc&state={pedido['state']}"
-        rota.fulfill(status=200, content_type="text/html", headers={"set-cookie": resposta.headers["set-cookie"]},
-                     body=f'<meta http-equiv="refresh" content="0;url={destino}">')
-
-    page.route("**/api/auth/login", microsoft)
-    page.goto("/")
-    expect(page.locator("button.user")).to_have_count(0)          # sem login de desenvolvimento
-    page.locator("#entrar-ms").click()
-    expect(page.locator("#erro-login")).to_contain_text("não tem acesso")
-
-    quem.update(preferred_username="Ana@Lacatoni.pt", oid="oid-ana")
-    page.locator("#entrar-ms").click()
-    expect(page.locator("#me b")).to_have_text("Ana Comercial")
+def test_a_new_administrator_sets_a_password_and_the_authenticator(page: Page) -> None:
+    entrar(page, "Admin Lacatoni")
+    page.locator('#nav a[href="#/utilizadores"]').click()
+    page.locator("#novo").click()
+    page.locator("#un").fill("Teresa Nova")
+    page.locator("#ue").fill("teresa@lacatoni.local")
+    page.locator('.up[value="administracao"]').check()
+    page.locator("#dialog #ok").click()
+    link = page.locator("#link").input_value()
+    assert "/#/definir/" in link
+    page.locator("#dialog .btn", has_text="Fechar").click()
     sair(page)
-    page.reload()
-    expect(page.locator("#entrar-ms")).to_be_visible()
+
+    page.goto(link)
+    page.locator("#ns").fill("cavalo correto bateria")
+    page.locator("#ns2").fill("cavalo correto bateria")
+    page.locator("#definir").click()
+    expect(page.locator("#feito")).to_contain_text("Já podes entrar")
+    page.locator("#ir").click()
+    page.locator("#le").fill("teresa@lacatoni.local")
+    page.locator("#ls").fill("outra frase qualquer")
+    page.locator("#entrar").click()
+    expect(page.locator("#erro-login")).to_contain_text("email ou palavra-passe errados")
+    page.locator("#ls").fill("cavalo correto bateria")
+    page.locator("#entrar").click()
+    segredo = page.locator("#segredo").inner_text().replace(" ", "")
+    page.locator("#codigo").fill(totp.codigo(segredo, time.time()))
+    page.locator("#confirmar").click()
+    expect(page.locator("#recuperacao li")).to_have_count(10)
+    page.locator("#continuar").click()
+    expect(page.locator("#me b")).to_have_text("Teresa Nova")
 
 
 def test_administrator_imports_the_proposals_in_progress(page: Page) -> None:

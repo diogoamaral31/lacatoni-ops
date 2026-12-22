@@ -16,15 +16,13 @@ services:
       # rotação sem downtime: ficheiro com o segredo anterior (criar só durante a rotação; ver runbook)
       LACATONI_STORAGE_SECRET_ANTERIOR_FILE: /run/secrets/storage_secret_anterior
       LACATONI_METRICS_TOKEN_FILE: /run/secrets/metrics_token
-      # login Microsoft (ADR-0001): todas vazias até a app estar registada no Entra
-      LACATONI_ENTRA_TENANT: ${LACATONI_ENTRA_TENANT:-}
-      LACATONI_ENTRA_CLIENT_ID: ${LACATONI_ENTRA_CLIENT_ID:-}
-      LACATONI_ENTRA_REDIRECT_URI: ${LACATONI_ENTRA_REDIRECT_URI:-}
-      LACATONI_ENTRA_CLIENT_SECRET_FILE: /run/secrets/entra_client_secret
+      # login próprio (ADR-0005): chave de onde derivam os segredos da app autenticadora; trocá-la obriga a
+      # administração a configurar o 2FA de novo
+      LACATONI_2FA_SECRET_FILE: /run/secrets/segundo_fator_key
       LACATONI_CREDENCIAIS_EXPIRAM: ${LACATONI_CREDENCIAIS_EXPIRAM:-}
       LACATONI_SUPORTE: ${LACATONI_SUPORTE:-}   # canal e dono do suporte, na página Ajuda (PE-124)
     volumes: ["storage:/app/var/storage"]
-    secrets: [database_url, storage_secret, storage_secret_anterior, metrics_token, entra_client_secret]
+    secrets: [database_url, storage_secret, storage_secret_anterior, metrics_token, segundo_fator_key]
   worker:                                    # envio periódico de notificações e retenção (PE-117)
     image: ${IMAGE:?defina IMAGE}
     command: ["python", "-m", "lacatoni_ops.worker"]
@@ -48,4 +46,4 @@ secrets:
   storage_secret: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/storage_secret}
   storage_secret_anterior: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/storage_secret_anterior}   # vazio fora de rotações
   metrics_token: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/metrics_token}
-  entra_client_secret: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/entra_client_secret}   # vazio sem SSO
+  segundo_fator_key: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/segundo_fator_key}   # pelo menos 32 caracteres aleatórios

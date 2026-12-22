@@ -1,6 +1,7 @@
 # ADR-0001 · Método de login (PE-008)
 
-- **Estado:** Aceite e implementado · proposto a 2026-12-09, aceite a 2026-12-16 · Decisor: Diogo Amaral
+- **Estado:** **Substituído pelo [ADR-0005](0005-login-proprio.md)** (2026-12-22): login próprio. O código deste ADR foi
+  removido. Proposto a 2026-12-09, aceite a 2026-12-16 · Decisor: Diogo Amaral
 - **A rever (2026-12-17):** o pressuposto do contexto é falso. O email é um servidor IMAP próprio, não Microsoft 365, por
   isso pode não haver tenant. O código fala OpenID Connect; falta decidir o fornecedor (ver
   [TODO-BLOQUEADOS](../TODO-BLOQUEADOS.md)).

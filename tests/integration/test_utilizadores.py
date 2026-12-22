@@ -56,12 +56,12 @@ def test_admin_creates_lists_and_edits_users(api: TestClient, conn: psycopg.Conn
     uid = r.json()["id"]
     ficha = next(u for u in api.get("/api/utilizadores", headers=como(admin)).json() if u["id"] == uid)
     assert ficha == {"id": uid, "email": "ana.silva@lacatoni.pt", "nome": "Ana", "ativo": True,
-                     "papeis": ["comercial"]}
+                     "papeis": ["comercial"], "senha": False, "dois_fatores": False}
     assert api.patch(f"/api/utilizadores/{uid}", headers=como(admin),
                      json={"nome": "Ana S.", "papeis": ["design", "planeamento"]}).status_code == 200
     ficha = next(u for u in api.get("/api/utilizadores", headers=como(admin)).json() if u["id"] == uid)
     assert ficha["nome"] == "Ana S." and ficha["papeis"] == ["design", "planeamento"]
-    assert auditados(conn, uid) == ["utilizador_criado", "utilizador_alterado"]
+    assert auditados(conn, uid) == ["utilizador_criado", "convite_criado", "utilizador_alterado"]
 
 
 def test_deactivated_user_cannot_get_in(api: TestClient, conn: psycopg.Connection, admin: Utilizador) -> None:

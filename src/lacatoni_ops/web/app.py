@@ -1,7 +1,7 @@
 """API HTTP da app (JSON) e servidor do front-end. Fina por desenho: autoriza, converte erros em
 códigos HTTP e delega nos serviços dos módulos.
 
-Login com a conta Microsoft (ADR-0001, ver `auth`). O cabeçalho `X-Utilizador: <id>` é só de
+Login próprio, com 2FA para a administração (ADR-0005, ver `auth`). O cabeçalho `X-Utilizador: <id>` é só de
 desenvolvimento e só se aceita com LACATONI_DEV_LOGIN=1."""
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ from lacatoni_ops import design as des
 from lacatoni_ops import kpi, sage
 from lacatoni_ops import pipeline as pipe
 from lacatoni_ops.operacao import alertas_da_operacao
+from lacatoni_ops.platform import acesso
 from lacatoni_ops.platform import alertas as alr
 from lacatoni_ops.platform.authz import (
     Acao,
@@ -931,6 +932,18 @@ def criar_app() -> FastAPI:
     def erro(codigo: int, exc: Exception) -> JSONResponse:
         return JSONResponse({"erro": str(exc) or exc.__class__.__name__, "tipo": exc.__class__.__name__},
                             status_code=codigo)
+
+    @app.exception_handler(acesso.AcessoRecusado)
+    async def _credenciais(_: Request, exc: acesso.AcessoRecusado) -> JSONResponse:
+        return erro(401, exc)
+
+    @app.exception_handler(acesso.Bloqueado)
+    async def _bloqueado(_: Request, exc: acesso.Bloqueado) -> JSONResponse:
+        return erro(429, exc)
+
+    @app.exception_handler(acesso.ConviteInvalido)
+    async def _convite(_: Request, exc: acesso.ConviteInvalido) -> JSONResponse:
+        return erro(410, exc)
 
     @app.exception_handler(Recusado)
     async def _recusado(_: Request, exc: Recusado) -> JSONResponse:

@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from lacatoni_ops.platform import acesso
 from lacatoni_ops.platform import utilizadores as usr
 from lacatoni_ops.platform.authz import Acao, exigir
 
@@ -30,8 +31,20 @@ class NovoUtilizador(BaseModel):
 
 
 @router.post("/utilizadores", status_code=201)
-def criar(body: NovoUtilizador, conn: Conn, u: User) -> dict[str, int]:
-    return {"id": usr.criar(conn, email=body.email, nome=body.nome, papeis=body.papeis, autor=u)}
+def criar(body: NovoUtilizador, conn: Conn, u: User) -> dict[str, int | str]:
+    """Devolve também o link (uso único) com que a pessoa define a palavra-passe."""
+    uid = usr.criar(conn, email=body.email, nome=body.nome, papeis=body.papeis, autor=u)
+    return {"id": uid, "convite": acesso.criar_convite(conn, utilizador_id=uid, autor=u)}
+
+
+@router.post("/utilizadores/{uid}/convite")
+def convite(uid: int, conn: Conn, u: User) -> dict[str, str]:
+    return {"convite": acesso.criar_convite(conn, utilizador_id=uid, autor=u)}
+
+
+@router.post("/utilizadores/{uid}/repor-2fa", status_code=204)
+def repor_2fa(uid: int, conn: Conn, u: User) -> None:
+    acesso.repor_segundo_fator(conn, utilizador_id=uid, autor=u)
 
 
 class AlteracaoUtilizador(BaseModel):

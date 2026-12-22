@@ -32,7 +32,7 @@ docker compose up app        # base de dados + seed de demonstração + API e FE
 ```
 
 Entra escolhendo um utilizador (Ana/Rui comerciais, Marta design, Paulo validador de SKUs, Admin). O login de
-desenvolvimento só existe com `LACATONI_DEV_LOGIN=1` (já definido no compose); o SSO é o ADR-0001. A app usa a base
+desenvolvimento só existe com `LACATONI_DEV_LOGIN=1` (já definido no compose); o login real (palavra-passe, e app autenticadora para a administração) é o ADR-0005. A app usa a base
 `lacatoni_app`, separada da dos testes. Para recomeçar do zero:
 `docker compose exec db psql -U lacatoni -d postgres -c "DROP DATABASE lacatoni_app"` e `docker compose restart app`.
 API documentada em `/api/docs`. O FE está em `frontend/app/` (sem build).

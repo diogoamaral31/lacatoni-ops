@@ -19,7 +19,8 @@ from lacatoni_ops.platform.storage import AcessoNegado, ArmazemLocal, SemAntivir
 
 FORTE = "s" * 40
 CHAVE = "ab/" + "c" * 64
-PROD = {"LACATONI_ENV": "prod", "LACATONI_DATABASE_URL": "postgresql://u:p@h/db", "LACATONI_STORAGE_SECRET": FORTE}
+PROD = {"LACATONI_ENV": "prod", "LACATONI_DATABASE_URL": "postgresql://u:p@h/db", "LACATONI_STORAGE_SECRET": FORTE,
+        "LACATONI_2FA_SECRET": FORTE[::-1]}
 
 
 def test_file_takes_precedence_and_is_stripped(tmp_path: Path) -> None:
@@ -71,7 +72,8 @@ def test_explicit_dev_and_test_are_not_production(valor: str) -> None:
 def test_database_url_from_a_file_is_also_checked(tmp_path: Path) -> None:
     f = tmp_path / "url"
     f.write_text("postgresql://lacatoni:lacatoni_dev@db/x\n")
-    env = {"LACATONI_ENV": "prod", "LACATONI_DATABASE_URL_FILE": str(f), "LACATONI_STORAGE_SECRET": FORTE}
+    env = {"LACATONI_ENV": "prod", "LACATONI_DATABASE_URL_FILE": str(f), "LACATONI_STORAGE_SECRET": FORTE,
+           "LACATONI_2FA_SECRET": FORTE[::-1]}
     assert any("desenvolvimento" in p for p in problemas_de_configuracao(env))
     f.write_text("postgresql://u:forte@db/x\n")
     assert problemas_de_configuracao(env) == []
@@ -114,3 +116,9 @@ def test_secret_file_saved_by_windows_with_a_bom_is_read_clean(tmp_path: Path) -
     f = tmp_path / "bd"
     f.write_text("postgresql://u:p@servidor/bd\r\n", encoding="utf-8-sig")
     assert ler_segredo("X", {"X_FILE": str(f)}) == "postgresql://u:p@servidor/bd"
+
+
+def test_production_needs_the_key_of_the_second_factor() -> None:
+    sem = {k: v for k, v in PROD.items() if k != "LACATONI_2FA_SECRET"}
+    assert any("LACATONI_2FA_SECRET" in p for p in problemas_de_configuracao(sem))
+    assert any("LACATONI_2FA_SECRET" in p for p in problemas_de_configuracao({**PROD, "LACATONI_2FA_SECRET": "curto"}))

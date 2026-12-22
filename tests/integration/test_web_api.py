@@ -280,6 +280,7 @@ def test_openapi_docs_only_outside_production(api: TestClient, monkeypatch: pyte
     monkeypatch.setenv("LACATONI_ENV", "prod")
     monkeypatch.delenv("LACATONI_DEV_LOGIN")
     monkeypatch.setenv("LACATONI_STORAGE_SECRET", "s" * 40)
+    monkeypatch.setenv("LACATONI_2FA_SECRET", "t" * 40)
     monkeypatch.setenv("LACATONI_DATABASE_URL", "postgresql://u:forte@h/" + "x")
     prod = TestClient(criar_app())
     assert prod.get("/api/docs").status_code == 404 and prod.get("/api/openapi.json").status_code == 404

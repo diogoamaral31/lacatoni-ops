@@ -82,22 +82,6 @@ def segredos_para_verificar(nome: str, *, env: Mapping[str, str] | None = None,
     return atual, ()
 
 
-def _problemas_do_entra(e: Mapping[str, str]) -> list[str]:
-    """O login Microsoft configura-se todo ou nada, e o regresso é sempre por https."""
-    nomes = ("LACATONI_ENTRA_TENANT", "LACATONI_ENTRA_CLIENT_ID", "LACATONI_ENTRA_REDIRECT_URI")
-    try:
-        valores = [e.get(n, "").strip() for n in nomes] + [_ler("LACATONI_ENTRA_CLIENT_SECRET", e) or ""]
-    except SegredoEmFalta as exc:
-        return [str(exc)]
-    if not any(valores):
-        return []
-    if not all(valores):
-        return ["configuração do Entra incompleta: tenant, client id, client secret e redirect URI"]
-    if not valores[2].startswith("https://"):
-        return ["LACATONI_ENTRA_REDIRECT_URI tem de ser https"]
-    return []
-
-
 def problemas_de_configuracao(env: Mapping[str, str] | None = None) -> list[str]:
     """Verificações de arranque em produção. Vazio = configuração aceitável."""
     e = env if env is not None else os.environ
@@ -120,7 +104,10 @@ def problemas_de_configuracao(env: Mapping[str, str] | None = None) -> list[str]
         segredos_para_verificar("LACATONI_STORAGE_SECRET", env=e)
     except SegredoEmFalta as exc:
         out.append(str(exc))
-    out += _problemas_do_entra(e)
+    try:
+        obter_segredo("LACATONI_2FA_SECRET", env=e)      # de onde derivam os segredos da app autenticadora
+    except SegredoEmFalta as exc:
+        out.append(str(exc))
     if e.get("LACATONI_SAGE_VERIFICADO") == "1":
         out.append("LACATONI_SAGE_VERIFICADO=1 assume o Sage verificado: só serve em desenvolvimento")
     return out
