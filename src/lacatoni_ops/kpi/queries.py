@@ -12,6 +12,7 @@ from lacatoni_ops.design import tempo_em_design
 from lacatoni_ops.interpretacao import custo_por_email, recall_aprovacao
 from lacatoni_ops.platform.calendario import horas_uteis_entre
 from lacatoni_ops.platform.estatistica import percentil, wilson
+from lacatoni_ops.sage import divergencias_das_encomendas, resultado_dos_comandos
 
 EVENTOS_DE_DECISAO = ("versao_decidida", "versao_substituida", "proposta_cancelada", "alteracao_desistida",
                       "skus_rejeitados")
@@ -160,3 +161,32 @@ def ki8_custo_do_llm(conn: psycopg.Connection, desde: datetime, ate: datetime) -
     custo, emails, por_email = custo_por_email(conn, desde, ate)
     return Medida(emails, extra={"eur_total": float(custo),
                                  "eur_por_email": float(por_email) if por_email is not None else None})
+
+
+def ks3_tempo_ate_ao_registo(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Minutos de relógio de `a_registar_sage` até `proposta_registada` (a leitura viu o documento no Sage), para
+    os registos da janela; p95 no `extra`. Não desconta o tempo com o escritor parado."""
+    rows = conn.execute(
+        "SELECT min(a.ocorrido_em), r.ocorrido_em FROM evento r JOIN evento a ON a.versao_id = r.versao_id"
+        " AND a.para = 'a_registar_sage' AND a.ocorrido_em <= r.ocorrido_em"
+        " WHERE r.tipo = 'proposta_registada' AND r.ocorrido_em >= %s AND r.ocorrido_em < %s"
+        " GROUP BY r.id, r.ocorrido_em", (desde, ate)).fetchall()
+    minutos = [(b - a).total_seconds() / 60 for a, b in rows]
+    return _medida(minutos, {"p95": percentil(minutos, 95)})
+
+
+def ks4_sucesso_sem_intervencao(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Comandos confirmados sobre os terminados (confirmados e falhados) na janela."""
+    confirmados, terminados = resultado_dos_comandos(conn, desde, ate)
+    if not terminados:
+        return Medida(0)
+    lo, hi = wilson(confirmados, terminados)
+    return Medida(terminados, extra={"taxa": confirmados / terminados, "ic_inferior": lo, "ic_superior": hi})
+
+
+def ks7_divergencias(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """`n` = leituras de encomendas na janela; `valor` = divergências da última."""
+    leituras, ultima = divergencias_das_encomendas(conn, desde, ate)
+    if not leituras:
+        return Medida(0)
+    return Medida(leituras, extra={"valor": float(ultima or 0)})

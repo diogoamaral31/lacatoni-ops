@@ -23,11 +23,10 @@ Depende de terceiros. Desbloqueia o envio e a leitura de email reais e o login, 
 3. Pedir uma caixa partilhada de teste.
 4. Pedir o registo da aplicação `lacatoni-ops`, com certificado e permissões de ler, criar rascunhos e enviar.
 5. Pedir que o acesso fique **limitado a essas caixas** com *RBAC for Applications* no Exchange. Não dar `Mail.*` no Entra: isso abre todas as caixas da empresa.
-6. No mesmo contacto, pedir o registo para o login (SSO) e confirmar o [ADR-0001](adr/0001-login-sso.md).
 7. Está feito quando a app lê a caixa de teste e é **recusada** noutra.
 
 ## Antes de começar
-- Para o login: o registo da aplicação no Microsoft 365 (secção B).
+- Um telemóvel com uma app autenticadora (Google Authenticator, Microsoft Authenticator, Aegis…) para cada pessoa da administração.
 - Máquina na rede da empresa, com Python 3.11 ou superior e o **ODBC Driver 18 for SQL Server**.
 - O código da app numa pasta `lacatoni-ops`. Todos os comandos correm nessa pasta, em PowerShell.
 
@@ -45,6 +44,14 @@ Depende de terceiros. Desbloqueia o envio e a leitura de email reais e o login, 
    ```
 
 O `--dry-run` só conta artigos e clientes. Durante o pico (dez–jan), correr fora de horas.
+
+### 1.1 Antes de escrever no Sage (ADR-0006)
+
+```powershell
+.venv\Scripts\python -m lacatoni_ops.sage --diagnostico > C:\segredos\sage-diagnostico.txt
+```
+
+Só lê. Mostra as colunas que um artigo novo tem de preencher, que tipos de documento o Sage assina (esses nunca se escrevem por SQL) e os triggers das tabelas. Guardar o resultado fora do Git e enviá-lo ao programador. As escritas só se ligam numa **cópia** da base, nunca na real primeiro.
 
 ## 2. Gravar na app
 
@@ -79,20 +86,23 @@ Para parar: `powershell -ExecutionPolicy Bypass -File .\scripts\sage\agendar.ps1
 ## Atenção
 A ligação usa a mesma conta dos outros projetos (`sa`), que pode escrever em todo o Sage. O que o impede é o código da app, que só aceita uma instrução `SELECT` de cada vez. Ver a decisão no [runbook do Sage](runbooks/PE-009-PE-010-PE-011-sage.md).
 
-## 3. Login com conta Microsoft
-> Só se aplica se houver um tenant Microsoft Entra: o método de login está por decidir ([ADR-0001](adr/0001-login-sso.md)).
+## 3. Login e primeiro administrador
+O login é próprio ([ADR-0005](adr/0005-login-proprio.md)): email e palavra-passe, e app autenticadora para a administração.
 
-1. No Entra, o registo da aplicação (tipo Web) com o URI de redirecionamento `https://O-ENDERECO-DA-APP/api/auth/callback` e um **segredo de cliente**. Não precisa de permissões além de `openid` e `profile`.
-2. Definir `LACATONI_ENTRA_TENANT` (o **ID** do diretório, não o domínio), `LACATONI_ENTRA_CLIENT_ID` e `LACATONI_ENTRA_REDIRECT_URI`; o segredo vai no ficheiro `entra_client_secret` da pasta de segredos (vazio enquanto não houver SSO).
-3. Anotar a data em que o segredo expira em `LACATONI_CREDENCIAIS_EXPIRAM` (por exemplo `entra=2027-06-30`), para o alerta avisar a tempo.
-4. Criar o **primeiro administrador** (o email é o da conta Microsoft); os outros criam-se na app:
+1. Criar o ficheiro `segundo_fator_key` na pasta de segredos com pelo menos 32 caracteres aleatórios (por exemplo `python -c "import secrets; print(secrets.token_urlsafe(32))"`). Guardar uma cópia no cofre: perdê-la obriga a administração a configurar o 2FA de novo.
+2. Pôr a app atrás de um proxy com TLS. Em produção o cookie de sessão só segue por HTTPS; noutro ambiente com HTTPS, definir `LACATONI_HTTPS=1`.
+3. Criar o **primeiro administrador**. O comando mostra um link de uso único, válido 72 h:
    ```bash
    docker compose -f deploy/docker-compose.prod.yml run --rm app python -m lacatoni_ops.platform.utilizadores --admin EMAIL "NOME"
    ```
-5. Entrar e confirmar que uma conta que não foi criada na app é recusada.
+4. Abrir o link (trocar `<endereço da app>` pelo endereço real), escolher a palavra-passe e entrar. No primeiro login, adicionar a conta na app autenticadora, confirmar com um código e **guardar os 10 códigos de recuperação** fora do telemóvel.
+5. Os outros utilizadores criam-se na página Utilizadores: a app mostra o link para entregar a cada pessoa (por mensagem direta, nunca num grupo).
+6. Confirmar que um email que não foi criado na app é recusado e que, depois de 5 palavras-passe erradas, a conta fica bloqueada 15 minutos.
+
+Esqueceu-se da palavra-passe: a administração gera um link novo ("Link de acesso"). Perdeu o telemóvel sem códigos de recuperação: outro administrador carrega em "Repor 2FA" ou, se não houver outro, `--repor-2fa EMAIL` no servidor.
 
 ## Resto da instalação
 - Entrega, observabilidade, segredos e worker: [runbook de operação](runbooks/PE-125-126-127-operacao.md).
 - Arranque do piloto com os comerciais: [runbook PE-124](runbooks/PE-124-adocao.md).
 - Backup e restauro: [runbook PE-212](runbooks/PE-212-backup-restauro.md).
-- O login está feito ([ADR-0001](adr/0001-login-sso.md)) mas **só foi testado com um fornecedor falso**. A app tem de estar atrás de um proxy com TLS.
+- A app tem de estar atrás de um proxy com TLS (secção 3).

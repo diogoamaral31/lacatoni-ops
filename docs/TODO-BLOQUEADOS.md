@@ -8,11 +8,10 @@
 | Blocker | Quem | Bloqueia | Pedido / próximo passo |
 | :--- | :--- | :--- | :--- |
 | Primeira leitura real do Sage pela app | **Diogo** | PE-001, PE-006, PE-122, PE-207 | Decidido (2026-12-16): sem conta própria; usa-se `SAGE_CONN_STR` como no `sage_con`/`lacatoni_sage`. Falta pôr a cadeia no `.env`, instalar o extra `[sage]` e correr `python -m lacatoni_ops.sage --dry-run` ([runbook](runbooks/PE-009-PE-010-PE-011-sage.md)). Depois, escolher a máquina e ligar o agendamento de 15 min (PE-122, [DEPLOY.md](DEPLOY.md) 2.1). |
-| Q1: **empresa de testes** do Sage 100c (e licença da API COM) | Diogo (sem TI: como obter?) | PE-010, PE-004, PE-005, PE-012 e toda a F2 | Único blocker grande que resta do lado do Sage. Há de ser o Diogo a montá-la: cópia da base para uma instância separada e licença/chaves para a API COM, provavelmente através do revendedor Sage (confirmar a versão exata do 100c e se a licença cobre a `ApiGestao`). Sem isto não há teste de escrita COM (P13). |
+| Q1: **cópia da base do Sage** para testar escritas | **Diogo** | PE-012 (escritor), PE-201 ligado | Decidido (ADR-0006, 2026-12-22): o Sage só recebe dados na faturação, por SQL, como nas leituras. Passos: 1) correr `python -m lacatoni_ops.sage --diagnostico` fora de horas e guardar o resultado fora do Git; 2) restaurar uma cópia da `CLAREZA_1GCO` noutra instância; 3) só então ligar o escritor à cópia. A API COM só volta a ser precisa se se quiser criar a fatura sem passo humano (opção B). |
 | Dados do servidor de email e caixa de teste | Quem gere o email | PE-003, PE-112, adaptadores reais do PE-117 e do PE-301 | Esclarecido (2026-12-17): o email é um **servidor IMAP próprio**, não Microsoft 365. Os adaptadores passam a ser IMAP (ler) e SMTP (enviar). Pedir servidores, portas e TLS, uma caixa de teste, a pasta dos enviados, os limites de envio e se o servidor escreve `Authentication-Results`. Responder também à P8 (n.º e tipo de caixas). |
-| Método de login sem Microsoft 365 | **Diogo** | PE-008, qualquer instalação fora da rede local | O login feito é o da Microsoft ([ADR-0001](adr/0001-login-sso.md)), que assumia Microsoft 365. Decidir: contas Microsoft Entra só para o login, outro fornecedor OpenID Connect com MFA, ou login próprio. |
 | Piloto: lista das propostas em curso, quem começa, dono e canal do suporte | Diogo e comerciais | PE-124, PE-121 | Preencher o quadro do [runbook](runbooks/PE-124-adocao.md). O código está feito. |
-| Q12: onde estão `arquitetura-producao-lacatoni.md` e o módulo de produção | Diogo | Confirmação do stack, PE-210, numeração dos ADR | Assumido: Python 3.11, FastAPI, Postgres. A app de produção atual é um protótipo JS com Supabase. Confirmar ou mudar o stack. |
+| Q12: o que se traz da app de produção atual | Diogo | PE-210, estado "pronta a faturar" | Decidido: esta app substitui o `gestao-producao-lacatoni` (ADR-0006). Falta listar o que ela faz hoje e a ordem da migração. |
 | Q8: modelo comum de CSV dos clientes | Comerciais | PE-305 | Por omissão: mapeamento de colunas por cliente. |
 | Q13: responsável pelo tratamento e fornecedor do LLM (D16) | Lacatoni (RGPD) | PE-313, PE-310 e o arranque do shadow (F3) | Sem resposta o shadow não arranca. Condições mínimas em 5.D. Dossier pronto para o responsável: [DOSSIER-Q13-RGPD-LLM.md](DOSSIER-Q13-RGPD-LLM.md). |
 | Q14: volume de emails fora do pico | Diogo | PE-001, PE-310 | Medir na S1. |
@@ -36,11 +35,11 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Registar a resposta a partir do email (`registar_resposta`) | PE-113 | PE-117 (Graph), F4 (PE-401/402) | A ingestão já lê `In-Reply-To`/`References` e associa a mensagem à proposta; o registo da resposta continua manual, de propósito. |
 | `sku` e `pedido_artigo` são stubs (id, código, descrição) | PE-103 | PE-102, PE-109, PE-114 | Estender em expand/contract. O mesmo para `cliente` (PE-101), `interpretacao_id` (F3) e `preco_tabela_id` (PE-106): colunas sem FK por enquanto. |
 | Numeração `LAC-P-AAAA-NNNN` limitada a 9999/ano | PE-103 / 5.B | — | O `CHECK` recusa a proposta nº 10 000. A reposição após restauro já existe (`restauro avancar`). |
-| Login Microsoft contra o tenant real | PE-008 | Registo da aplicação no Entra | O código está feito e testado com um fornecedor falso. Sem certificado de cliente (usa segredo), sem limite de débito em `/api/auth/login` e sem terminar a sessão na Microsoft ao sair. |
+| Envio do link de acesso por email | PE-008 | SMTP (PE-117) | Hoje a administração copia o link e entrega-o à pessoa. Sem QR code no ecrã do 2FA (ADR-0005). |
 | `set_flag` genérico ainda aceita um só autor | PE-008 / PE-115 | — | Para a guardrail a regra das duas pessoas já está aplicada em `desligar_guardrail` (PE-115). Falta o mesmo para qualquer outra flag crítica, se vierem a existir. |
 | `lacatoni_app` com `LOGIN` e palavra-passe do cofre; app deixa de ligar como dona das tabelas | PE-008 | PE-127 (cofre), PE-125 (ambientes) | Hoje o papel é `NOLOGIN` e só serve para os testes de privilégios. |
 | Hash encadeado e cópia WORM da auditoria dos eventos críticos | PE-008 / 5.E | PE-118, PE-125 | |
-| Contrato Bridge ↔ app **v1** e testes de contrato em C# | PE-012 | PE-004 | Hoje é rascunho v0 em [contracts/](../contracts/); `x-pendente-pe004` marca o que depende das respostas do Sage (campos exigidos, referência pesquisável, níveis de código). |
+| Contrato escritor ↔ app **v1** | PE-012 | Diagnóstico do Sage, cópia da base | Rascunho revisto para o escritor SQL ([contracts/](../contracts/README.md)). Faltam as colunas obrigatórias de `ARTIGOS` (`x-pendente-esquema`), o escritor em Python e o momento "pronta a faturar": hoje os comandos nascem na aprovação (desligado pela flag `sage.escrita`). |
 | Respostas às 8 perguntas da aceitação do PE-004 | PE-004 | PE-010 | Alimentam o payload de `CRIAR_ENCOMENDA` e a decisão go / no-go / F2'. |
 | Critérios de go/no-go do PE-004 **escritos e assinados pelo parceiro Sage antes de começar** | PE-004 | Q1 (parceiro identificado) | |
 
@@ -48,12 +47,12 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 
 | Item | Nota |
 | :--- | :--- |
-| Login | Microsoft (ADR-0001) quando `LACATONI_ENTRA_*` estiver definido; o de desenvolvimento (`X-Utilizador`, `LACATONI_DEV_LOGIN=1`) é recusado em produção. |
+| Login | Próprio (ADR-0005): palavra-passe, e app autenticadora para a administração. O de desenvolvimento (`X-Utilizador`, `LACATONI_DEV_LOGIN=1`) é recusado em produção. |
 | Enviar | Regista o envio com um Message-ID de desenvolvimento; o PDF e o email real são o PE-112. |
 | Gerar SKUs | `LACATONI_SAGE_VERIFICADO=1` por omissão (a verificação no Sage é do PE-203). |
 | Pesquisa de artigos | Cada pesquisa fica registada (é pré-condição do pedido de artigo novo): carregar em "Pesquisar" cria registo. O catálogo vem do Sage sincronizado; no seed há 4 artigos de exemplo. |
 | Maquetes | Upload em base64 por JSON (sem `python-multipart`); descarga sempre como anexo. Sem pré-visualização inline (por regra C21). |
-| Testes de browser | `tests/e2e/` (Chromium), no CI e com `docker compose --profile e2e run --rm e2e`. Cobrem a entrada (dev e Microsoft falso), o menu de cada papel, proposta e linha, maquete/troca/cancelamento, comparação entre versões, abandono de uma alteração, rejeição e correção de um SKU, aprovação de SKUs, envio e resposta do cliente, preços, importação de CSV, prefixos de um cliente e utilizadores. Ficam de fora: catálogos e triagem (só se abrem). |
+| Testes de browser | `tests/e2e/` (Chromium), no CI e com `docker compose --profile e2e run --rm e2e`. Cobrem a entrada (dev, e palavra-passe com app autenticadora), o menu de cada papel, proposta e linha, maquete/troca/cancelamento, comparação entre versões, abandono de uma alteração, rejeição e correção de um SKU, aprovação de SKUs, envio e resposta do cliente, preços, importação de CSV, prefixos de um cliente e utilizadores. Ficam de fora: catálogos e triagem (só se abrem). |
 | Papéis | Só vê/edita o comercial dono; Design e validador veem todas. Gestão de utilizadores e catálogos na app. |
 
 ### 3.000 PE-110 (Design) e PE-118 (KPIs)
@@ -64,7 +63,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Fact `sem_maquete` | Só entra por `design.estado_proposta(...)`; `comercial.estado_proposta_db` continua a ignorá-lo se chamado diretamente. |
 | Tarefa de Design | Cancelar e trocar o artigo estão feitos. Cancelar a proposta cancela as tarefas dela e o Design é avisado. Anexos do briefing guardam só o hash: a ligação ao armazém (PE-111) fica ao chamador. Município (feriado) por configurar também afeta `tempo_em_design`. |
 | PE-118: fonte dos KPIs | As queries usam os factos imutáveis (versões enviadas/decididas, SKUs, evento `resposta_registada`), não só a tabela `evento`: os instantes `versao_enviada`/`versao_decidida` estão nas próprias versões. A tabela `evento` imutável e a emissão na mesma transação já existiam (PE-103/104). |
-| KPIs ainda sem query | KN1, KN5, KN6 (leitura diária do Sage), KN3, KS1–KS7 (Bridge/Sage, PE-2xx), KI1, KI2, KI4, KI5, KI6, KI9 (golden set e LLM real, F3), KP1/KP2 (restauro, PE-212). KP3 sai do CI. O KP4 verifica-se todos os dias no worker e avisa a administração se não for 0. A página lista-os em "Ainda por medir". |
+| KPIs ainda sem query | KN1, KN5, KN6 (leitura diária do Sage), KN3, KS1, KS2, KS5, KS6 (escritor do Sage, ADR-0006; KS5/KS6 precisam de guardar o histórico de heartbeats). KS3, KS4 e KS7 já têm query (2026-12-22): KS3 em minutos de relógio sem descontar o escritor parado, KS4 conta `FALHADO` como intervenção humana, KS7 é a última leitura de encomendas; KI1, KI2, KI4, KI5, KI6, KI9 (golden set e LLM real, F3), KP1/KP2 (restauro, PE-212). KP3 sai do CI. O KP4 verifica-se todos os dias no worker e avisa a administração se não for 0. A página lista-os em "Ainda por medir". |
 | KN2 | Mede só "aprovação → último SKU validado". O alvo "sem guardrail: p95 ≤ 1 min de relógio" não está separado (usa horas úteis para tudo); falta o corte por guardrail ligada/desligada. KN7 mede do `criada_em` da proposta (não do "primeiro pedido" no email, que só existirá com ingestão). KN8 parte do registo da resposta, não do instante do email. |
 | Painel | Há página (`#/kpis`) e registo de baselines; não há gate automático. Metas e janelas estão em `kpi.DEFINICOES`; baselines em `kpi_baseline` (imutável, nova linha por alteração; `valor=None` = não mensurável). O limite de Wilson está em `platform.estatistica`, mas só o KN4 o usa; os outros gates (KI) vêm com a F3. |
 
@@ -72,7 +71,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 
 | Item | Nota |
 | :--- | :--- |
-| Adaptador real do Graph (`CanalCliente`) e do email interno (`CanalInterno`) | Depende do consentimento M365 / registo da app (ADR-0001). Só existe o adaptador falso. O teste de contrato `tests/unit/test_canais_contrato.py` corre contra uma lista de adaptadores: acrescentar o real a `ADAPTADORES_*` (a correr só com credenciais). O `delta_cursor` fica no adaptador; a porta só vê um cursor opaco. |
+| Adaptador real do email (`CanalCliente`, `CanalInterno`) | Agora IMAP/SMTP: depende dos dados do servidor de email (secção 1). Só existe o adaptador falso. O teste de contrato `tests/unit/test_canais_contrato.py` corre contra uma lista de adaptadores: acrescentar o real a `ADAPTADORES_*` (a correr só com credenciais). O `delta_cursor` fica no adaptador; a porta só vê um cursor opaco. |
 | Envio ao cliente e adaptador de email interno | O envio real (PE-112) e o adaptador de email do `CanalInterno` estão por escrever. A ingestão usa a porta `FonteCorreio`; `CanalCliente.receber` ficou sem uso (decidir se se retira quando houver Graph). |
 | Evento `excecao_sage` | Emite-se quando um comando do Sage falha de vez (PE-201); o comercial é avisado com a causa. |
 | Destinatários | Papel (design, validador_sku) ou dono da proposta; a resolução de papel → endereços fica no adaptador. |

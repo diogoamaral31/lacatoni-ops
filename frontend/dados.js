@@ -13,11 +13,11 @@ window.ESTADO = {
     ["S1 · Fundações", "PE-005", "Spike importação Excel (fallback)", "bloqueado", "Empresa de testes do Sage."],
     ["S1 · Fundações", "PE-006", "Engenharia reversa dos SKUs", "parcial", "Decomposição e classificação feitas; falta confirmar o XX com o Sage real."],
     ["S1 · Fundações", "PE-007", "Fundação do repositório", "feito", "Módulos, CI, migrações, fila, flags, testes de arquitetura e da interface (Chromium)."],
-    ["S1 · Fundações", "PE-008", "Autenticação, papéis e auditoria", "parcial", "Login Microsoft (testado com fornecedor falso) e gestão de utilizadores feitos; falta o tenant real."],
+    ["S1 · Fundações", "PE-008", "Autenticação, papéis e auditoria", "feito", "Login próprio (ADR-0005): palavra-passe para todos e app autenticadora para a administração; gestão de utilizadores com link de acesso."],
     ["S1 · Fundações", "PE-009", "Conta Sage só de leitura", "feito", "Decidido não criar conta: liga-se como o sage_con e o lacatoni_sage (SAGE_CONN_STR)."],
     ["S1 · Fundações", "PE-010", "Ambiente de testes do Sage", "bloqueado", "Precisa da empresa de testes."],
     ["S1 · Fundações", "PE-011", "Inventário e rotação do sa", "bloqueado", "Só depois do pico."],
-    ["S1 · Fundações", "PE-012", "Contrato Bridge ↔ app", "parcial", "Rascunho v0 (OpenAPI + JSON Schema)."],
+    ["S1 · Fundações", "PE-012", "Contrato escritor do Sage ↔ app", "parcial", "Revisto (ADR-0006): escrita por SQL só na faturação, faturas nunca por SQL; diagnóstico só de leitura feito. Faltam as colunas de ARTIGOS e a cópia da base."],
     // F1
     ["F1 · Propostas", "PE-101", "Clientes e contactos", "feito", "Importação, contactos, domínios, 'pode aprovar'."],
     ["F1 · Propostas", "PE-102", "Catálogos de codificação", "feito", "Prefixo, molde, malha, cor, tamanho."],
@@ -36,7 +36,7 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-115", "Guardrail de aprovação de SKUs", "feito", "Segregação, KN4, duas pessoas para desligar; um SKU rejeitado é anulado, o comercial é avisado e gera-se outro."],
     ["F1 · Propostas", "PE-116", "Validação de personalizações", "feito", "NOME/NUMC contra quantidades."],
     ["F1 · Propostas", "PE-117", "Canais e notificações", "parcial", "Portas, outbox, worker periódico com espera crescente e canal in-app; falta o adaptador Graph/email."],
-    ["F1 · Propostas", "PE-118", "Instrumentação e painel de KPIs", "parcial", "Página de indicadores e baselines: KN2, KN4, KN7, KN8, KN9, KP4 (verificado todos os dias), KI3R, KI7, KI8; faltam os do Sage e o resto dos KI."],
+    ["F1 · Propostas", "PE-118", "Instrumentação e painel de KPIs", "parcial", "Página de indicadores e baselines: KN2, KN4, KN7, KN8, KN9, KP4 (verificado todos os dias), KI3R, KI7, KI8, KS3, KS4, KS7; faltam os que leem o Sage, o histórico da Bridge e os do LLM."],
     ["F1 · Propostas", "PE-119", "Calendário útil", "feito", "Feriados, fim de semana, hora de Lisboa."],
     ["F1 · Propostas", "PE-120", "Exportação Excel para o Sage", "bloqueado", "Depende do PE-005."],
     ["F1 · Propostas", "PE-121", "Piloto F1", "pendente", "Depois da interface."],
@@ -96,10 +96,9 @@ window.ESTADO = {
   ],
   arestas: [["comercial","catalogo"],["sage","comercial"],["design","comercial"],["design","catalogo"],["comunicacao","comercial"],["kpi","comercial"],["kpi","design"],["kpi","catalogo"],["kpi","interpretacao"],["ingestao","comercial"],["ingestao","catalogo"],["interpretacao","comercial"],["interpretacao","catalogo"],["interpretacao","ingestao"],["worker","comunicacao"],["worker","ingestao"],["worker","interpretacao"]],
   tuas: [
-    ["Empresa de testes do Sage 100c", "Desbloqueia PE-004/005/010 e toda a F2"],
-    ["Dados do servidor IMAP/SMTP e caixa de teste", "Desbloqueia o email real (PE-003/117/112)"], ["Método de login sem Microsoft 365", "Desbloqueia pôr a app em produção (PE-008)"],
+    ["Diagnóstico do Sage e cópia da base", "python -m lacatoni_ops.sage --diagnostico; desbloqueia as escritas (ADR-0006)"],
+    ["Dados do servidor IMAP/SMTP e caixa de teste", "Desbloqueia o email real (PE-003/117/112)"],
     ["Primeira leitura do Sage (--dry-run)", "SAGE_CONN_STR no .env e o extra [sage] instalado"],
-    ["Responder à Q13 (RGPD e fornecedor do LLM)", "Sem isto o shadow não arranca; há um dossier pronto"],
-    ["Registar a aplicação no Microsoft 365", "Para o login com contas reais (docs/DEPLOY.md)"]
+    ["Responder à Q13 (RGPD e fornecedor do LLM)", "Sem isto o shadow não arranca; há um dossier pronto"]
   ]
 };

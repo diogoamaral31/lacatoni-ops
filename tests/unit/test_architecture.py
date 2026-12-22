@@ -17,7 +17,7 @@ DEPENDENCIES: dict[str, set[str]] = {
     "web": {"comercial", "catalogo", "design", "comunicacao", "kpi", "sage", "pipeline", "ingestao",
             "interpretacao", "operacao", "adocao"},
     "pipeline": {"comercial", "design"},   # vista operacional: estado, espera e limiares
-    "kpi": {"comercial", "catalogo", "design", "interpretacao"},   # só leitura, para o painel
+    "kpi": {"comercial", "catalogo", "design", "interpretacao", "sage"},   # só leitura, para o painel
     "ingestao": {"comercial", "catalogo"},        # correio, triagem e extração determinística (F3)
     "interpretacao": {"comercial", "catalogo", "ingestao"},   # porta do LLM e validação (F3)
     "adocao": {"comercial", "catalogo", "ingestao"},   # arranque do piloto e uso semanal (PE-124)

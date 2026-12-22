@@ -1,6 +1,6 @@
 """Leitura do Sage 100c (só SELECT). Reutiliza o desenho do `lacatoni_sage` de produção:
 uma única instrução SELECT, validada antes de correr. A escrita no Sage NUNCA passa por aqui
-(só pela Bridge, via API COM)."""
+(só pelo escritor, através da fila de comandos: ADR-0006)."""
 from __future__ import annotations
 
 import re
@@ -60,6 +60,10 @@ class LeitorSQL:
             return [tuple(r) for r in cur.fetchall()]
         finally:
             conn.close()
+
+    def consultar(self, sql: str) -> list[tuple[Any, ...]]:
+        """Uma query de leitura qualquer (o diagnóstico da escrita); passa pela mesma validação."""
+        return self._linhas(sql)
 
     def artigos(self) -> list[ArtigoSage]:
         return [ArtigoSage(str(c).strip(), CATEGORIAS.get(int(k or 0), "OUTROS"))

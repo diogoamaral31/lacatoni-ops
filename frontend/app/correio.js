@@ -131,9 +131,10 @@ async function kpis() {
     return k.p50 == null ? "—" : fmt(k.p50) + (k.unidade ? " " + k.unidade : "");
   };
   const detalhe = k => k.unidade === "%" ? `n = ${k.n}` + (k.extra && k.extra.taxa_errada != null ? ` · erradas ${fmt(k.extra.taxa_errada * 100)} %` : "")
-    : k.unidade === "n" ? `última verificação · ${k.n} dia(s) verificados`
+    : k.unidade === "n" ? (k.id === "KP4" ? `última verificação · ${k.n} dia(s) verificados` : `última leitura · ${k.n} leitura(s)`)
+    : k.unidade === "min" ? `p50 · p95 ${fmt(k.extra ? k.extra.p95 : null)} min · n = ${k.n}`
     : k.unidade === "€" ? `por email · total ${fmt(k.extra ? k.extra.eur_total : 0, 2)} € · n = ${k.n}` : `p50 · p90 ${fmt(k.p90)} · n = ${k.n}`;
-  $("#main").innerHTML = `<h1>KPIs</h1><p class="sub">Calculados no servidor a partir dos factos registados. Durações em horas úteis.</p><div class="kpis">${ks.map(k => `<div class="card kpi"><span class="pill mut">${esc(k.id)}</span> ${k.amostra_suficiente ? "" : '<span class="pill warn">amostra insuficiente</span>'}
+  $("#main").innerHTML = `<h1>KPIs</h1><p class="sub">Calculados no servidor a partir dos factos registados. Durações em horas úteis, exceto as em minutos (relógio).</p><div class="kpis">${ks.map(k => `<div class="card kpi"><span class="pill mut">${esc(k.id)}</span> ${k.amostra_suficiente ? "" : '<span class="pill warn">amostra insuficiente</span>'}
     <h2 style="margin-top:8px">${esc(k.nome)}</h2><b>${valor(k)}</b><div class="small mut">${detalhe(k)} · janela ${k.janela_dias} d</div><div class="small" style="margin-top:6px">Meta: ${esc(k.meta)}</div>
     <div class="small mut">Baseline: ${k.baseline != null ? fmt(k.baseline) : k.baseline_definida ? "não mensurável (meta absoluta)" : "por definir"}
     ${pode("gerir_pipeline") ? ` <a href="#" data-bl="${k.id}">definir</a>` : ""}</div></div>`).join("")}</div>

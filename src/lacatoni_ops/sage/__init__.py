@@ -30,6 +30,7 @@ from .dispositivos import (
     revogar_dispositivo,
     rodar_token,
 )
+from .indicadores import divergencias_das_encomendas, resultado_dos_comandos
 from .leitura import ARTIGOS_SQL, CLIENTES_SQL, LeitorSage, LeitorSQL, SageError, assert_read_only
 from .ligacao import cadeia_de_ligacao, leitor_do_ambiente
 from .sync import (
@@ -40,7 +41,7 @@ from .sync import (
     sincronizar_clientes,
 )
 
-__all__ = ["CONTRATO", "FLAG_ESCRITA", "LEASE", "MAX_TENTATIVAS", "Dispositivo", "ItemLido", "LeaseRecusado",
+__all__ = ["CONTRATO", "FLAG_ESCRITA", "divergencias_das_encomendas", "resultado_dos_comandos", "LEASE", "MAX_TENTATIVAS", "Dispositivo", "ItemLido", "LeaseRecusado",
            "Sincronizacao", "alertas_da_bridge", "autenticar_dispositivo", "bloqueio_do_registo", "confirmar_comando",
            "criar_dispositivo", "expirar_leases", "falhar_comando", "heartbeat", "listar_dispositivos",
            "marcar_executando", "obter_comando", "registar_leitura", "renovar_lease", "revogar_dispositivo",

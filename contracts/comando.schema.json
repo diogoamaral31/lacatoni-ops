@@ -33,13 +33,15 @@
       "type": "object",
       "required": ["codigo", "nivel"],
       "properties": {
-        "codigo": {"type": "string", "minLength": 7, "maxLength": 15},
+        "codigo": {"type": "string", "minLength": 7, "maxLength": 15, "description": "ARTIGOS.CODIGO"},
         "nivel": {"enum": ["pai", "malha", "cor", "sku"], "x-pendente-pe004": "confirmar se os 4 níveis existem como registos no Sage"},
-        "descricao": {"type": "string"}
-      }
+        "descricao": {"type": "string", "description": "ARTIGOS.NOME"}
+      },
+      "x-pendente-esquema": "outras colunas obrigatórias de ARTIGOS e os seus valores (python -m lacatoni_ops.sage --diagnostico)"
     },
     "criarEncomenda": {
       "type": "object",
+      "description": "Só para a opção B do ADR-0006 (API do Sage). Nunca por INSERT: o documento tem de ser assinado pelo Sage.",
       "required": ["ref_externa", "cliente_sage", "linhas"],
       "properties": {
         "ref_externa": {"type": "string", "pattern": "^LAC-P-[0-9]{4}-[0-9]{4}/[0-9]+$"},

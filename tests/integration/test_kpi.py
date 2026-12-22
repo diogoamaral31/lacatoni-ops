@@ -9,6 +9,7 @@ import pytest
 from lacatoni_ops.comercial import emitir_evento
 from lacatoni_ops.kpi import (
     DEFINICOES,
+    POR_MEDIR,
     definir_baseline,
     kn2_tempo_de_codigos,
     kn4_correcao_humana,
@@ -16,6 +17,9 @@ from lacatoni_ops.kpi import (
     kn8_resposta_a_alteracao,
     kn9_versoes_por_proposta,
     kp4_transicoes_sem_autor,
+    ks3_tempo_ate_ao_registo,
+    ks4_sucesso_sem_intervencao,
+    ks7_divergencias,
     painel,
 )
 from lacatoni_ops.platform.authz import Papel
@@ -156,3 +160,62 @@ def test_dashboard_shows_n_baseline_goal_window_and_flags_small_samples(conn: ps
     assert kn7.janela_dias == 90 and kn7.versao_query == 1 and kn7.meta
     assert not kn7.amostra_suficiente and kn7.medida.n == 0
     assert linhas["KN9"].baseline_definida is False
+
+
+def comando(conn: psycopg.Connection, pid: int, vid: int, ref: str, estado: str, terminado: datetime) -> None:
+    conn.execute(
+        "INSERT INTO sage_comando (tipo, proposta_id, versao_id, referencia, payload, payload_hash, nonce, assinatura,"
+        " idempotency_key, estado, ref_sage, criado_em, atualizado_em)"
+        " VALUES ('CRIAR_ARTIGO', %s, %s, %s, '{}', 'h', %s, 'a', %s, %s, %s, %s, %s)",
+        (pid, vid, ref, f"n-{ref}", f"k-{ref}", estado, ref if estado == "CONFIRMADO" else None,
+         terminado - timedelta(minutes=5), terminado))
+
+
+def test_ks3_clock_minutes_from_queued_to_registered(conn: psycopg.Connection) -> None:
+    for i, minutos in enumerate((4, 12, 30), start=1):
+        pid, uid = proposta(conn, i, h(0))
+        vid = versao(conn, pid, uid, 1, "aprovada", h(1), h(2))
+        emitir_evento(conn, tipo="versao_decidida", chave=f"d{i}", proposta_id=pid, versao_id=vid,
+                      de="pendente", para="a_registar_sage", autor=uid, ocorrido_em=h(2))
+        emitir_evento(conn, tipo="proposta_registada", chave=f"r{i}", proposta_id=pid, versao_id=vid,
+                      de="a_registar_sage", para="registada", ocorrido_em=h(2) + timedelta(minutes=minutos))
+    pid, uid = proposta(conn, 9, h(0))                 # ainda à espera: não entra
+    vid = versao(conn, pid, uid, 1, "aprovada", h(1), h(2))
+    emitir_evento(conn, tipo="versao_decidida", chave="d9", proposta_id=pid, versao_id=vid,
+                  de="pendente", para="a_registar_sage", autor=uid, ocorrido_em=h(2))
+    m = ks3_tempo_ate_ao_registo(conn, *JAN)
+    assert m.n == 3 and m.p50 == pytest.approx(12) and m.extra and m.extra["p95"] == pytest.approx(28.2)
+    assert ks3_tempo_ate_ao_registo(conn, h(300), h(400)).n == 0
+
+
+def test_ks4_success_without_intervention_counts_only_finished_commands(conn: psycopg.Connection) -> None:
+    pid, uid = proposta(conn, 1, h(0))
+    vid = versao(conn, pid, uid, 1, "aprovada", h(1), h(2))
+    for i in range(3):
+        comando(conn, pid, vid, f"OK{i}", "CONFIRMADO", h(3))
+    comando(conn, pid, vid, "MAU", "FALHADO", h(3))
+    comando(conn, pid, vid, "ESPERA", "PENDENTE", h(3))
+    comando(conn, pid, vid, "FORA", "CANCELADO", h(3))
+    comando(conn, pid, vid, "ANTES", "FALHADO", SEG9 - timedelta(days=5))
+    m = ks4_sucesso_sem_intervencao(conn, *JAN)
+    assert m.n == 4 and m.extra and m.extra["taxa"] == pytest.approx(0.75)
+    assert ks4_sucesso_sem_intervencao(conn, h(300), h(400)).n == 0
+
+
+def test_ks7_reports_the_divergences_of_the_last_reading_of_orders(conn: psycopg.Connection) -> None:
+    adm = novo_utilizador(conn, Papel.ADMINISTRACAO)
+    row = conn.execute("INSERT INTO sage_dispositivo (nome, token_hash, expira_em, criado_por)"
+                       " VALUES ('b', 'x', now() + interval '1 day', %s) RETURNING id", (adm.id,)).fetchone()
+    assert row
+    for minutos, tipo, div in ((0, "encomendas", 2), (60, "artigos", 5), (120, "encomendas", 1)):
+        conn.execute("INSERT INTO sage_leitura (dispositivo_id, tipo, itens, divergencias, recebida_em)"
+                     " VALUES (%s, %s, 10, %s, %s)", (row[0], tipo, div, h(0) + timedelta(minutes=minutos)))
+    m = ks7_divergencias(conn, *JAN)
+    assert m.n == 2 and m.extra and m.extra["valor"] == 1
+    assert ks7_divergencias(conn, h(300), h(400)).n == 0
+
+
+def test_the_dashboard_has_the_sage_indicators_and_no_kpi_is_listed_twice(conn: psycopg.Connection) -> None:
+    ids = {d.id for d in DEFINICOES}
+    assert {"KS3", "KS4", "KS7"} <= ids
+    assert not ids & {k for k, _, _ in POR_MEDIR}
