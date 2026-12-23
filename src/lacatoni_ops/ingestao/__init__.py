@@ -11,6 +11,7 @@ from .fonte import (
     MensagemBruta,
     email_falso,
 )
+from .imap import FonteIMAP, fonte_imap_do_ambiente
 from .importacao import Grupo, PreVisualizacao, importar_csv, pre_visualizar_csv
 from .ingestao import (
     ResultadoIngestao,
@@ -42,7 +43,7 @@ from .triagem import (
 )
 
 __all__ = [
-    "Grupo", "PreVisualizacao", "importar_csv", "pre_visualizar_csv",
+    "FonteIMAP", "fonte_imap_do_ambiente", "Grupo", "PreVisualizacao", "importar_csv", "pre_visualizar_csv",
     "CAMPOS", "CaixaIndisponivel", "Correlacao", "CsvRecusado", "CursorExpirado", "ErroLinha", "Extracao",
     "FonteCorreio", "FonteFalsa", "ItemTriagem", "LimitesPdf", "LinhaExtraida", "Lote", "Mapeamento",
     "MensagemBruta", "ResultadoIngestao", "ResultadoPdf", "adicionar_caixa", "apagar_mensagens_antigas", "associar", "autenticar",

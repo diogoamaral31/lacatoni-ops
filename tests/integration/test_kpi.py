@@ -19,10 +19,13 @@ from lacatoni_ops.kpi import (
     kp4_transicoes_sem_autor,
     ks3_tempo_ate_ao_registo,
     ks4_sucesso_sem_intervencao,
+    ks5_disponibilidade_do_escritor,
+    ks6_detecao_de_falha,
     ks7_divergencias,
     painel,
 )
 from lacatoni_ops.platform.authz import Papel
+from lacatoni_ops.sage import registar_heartbeat
 from tests.helpers import novo_cliente, novo_pedido_artigo, novo_sku, novo_utilizador
 
 pytestmark = pytest.mark.db
@@ -217,5 +220,50 @@ def test_ks7_reports_the_divergences_of_the_last_reading_of_orders(conn: psycopg
 
 def test_the_dashboard_has_the_sage_indicators_and_no_kpi_is_listed_twice(conn: psycopg.Connection) -> None:
     ids = {d.id for d in DEFINICOES}
-    assert {"KS3", "KS4", "KS7"} <= ids
+    assert {"KS3", "KS4", "KS5", "KS6", "KS7"} <= ids
     assert not ids & {k for k, _, _ in POR_MEDIR}
+
+
+def dispositivo(conn: psycopg.Connection) -> int:
+    adm = novo_utilizador(conn, Papel.ADMINISTRACAO)
+    row = conn.execute("INSERT INTO sage_dispositivo (nome, token_hash, expira_em, criado_por)"
+                       " VALUES ('b', %s, now() + interval '1 day', %s) RETURNING id", (f"x{adm.id}", adm.id)).fetchone()
+    assert row
+    return int(row[0])
+
+
+def batidas(conn: psycopg.Connection, did: int, *quando: datetime) -> None:
+    for q in quando:
+        conn.execute("INSERT INTO sage_heartbeat (dispositivo_id, em) VALUES (%s, %s)", (did, q))
+
+
+def test_every_heartbeat_is_kept(conn: psycopg.Connection) -> None:
+    did = dispositivo(conn)
+    registar_heartbeat(conn, did)
+    registar_heartbeat(conn, did)
+    assert conn.execute("SELECT count(*) FROM sage_heartbeat WHERE dispositivo_id = %s", (did,)).fetchone() == (2,)
+
+
+def test_ks5_working_minutes_with_a_heartbeat(conn: psycopg.Connection) -> None:
+    assert ks5_disponibilidade_do_escritor(conn, *JAN).n == 0                  # sem Bridge ainda não se mede
+    did = dispositivo(conn)
+    batidas(conn, did, h(-2))                                                  # 07:00: fora do horário, não conta
+    batidas(conn, did, *(h(0) + timedelta(minutes=m, seconds=20) for m in range(120) if not 30 <= m < 40))
+    batidas(conn, did, h(0) + timedelta(minutes=5, seconds=40))                # duas no mesmo minuto contam uma
+    m = ks5_disponibilidade_do_escritor(conn, h(-3), h(2))                     # mede-se desde a primeira batida
+    assert m.n == 120 and m.extra and m.extra["taxa"] == pytest.approx(110 / 120)
+
+
+def test_ks6_from_the_last_heartbeat_to_the_delivered_alert(conn: psycopg.Connection) -> None:
+    did = dispositivo(conn)
+    batidas(conn, did, h(0), h(1), h(5))
+    for dia, (criada, enviada) in enumerate(((h(1) + timedelta(minutes=5), h(1) + timedelta(minutes=6)),
+                                              (h(5) + timedelta(minutes=5), h(5) + timedelta(minutes=8)),
+                                              (h(9), None))):
+        conn.execute("INSERT INTO notificacao (chave, tipo, destinatario_papel, assunto, corpo, estado, criada_em,"
+                     " enviada_em) VALUES (%s, 'alerta', 'administracao', 'a', 'b', %s, %s, %s)",
+                     (f"alerta:bridge_em_silencio::critico:2026-06-0{dia + 1}", "enviada" if enviada else "pendente",
+                      criada, enviada))
+    m = ks6_detecao_de_falha(conn, *JAN)
+    assert m.n == 2 and m.extra and m.extra["max"] == pytest.approx(8)
+    assert ks6_detecao_de_falha(conn, h(300), h(400)).n == 0

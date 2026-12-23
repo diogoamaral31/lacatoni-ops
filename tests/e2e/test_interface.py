@@ -22,12 +22,13 @@ import pytest
 
 from lacatoni_ops import comercial as com
 from lacatoni_ops import design as des
+from lacatoni_ops import producao
 from lacatoni_ops.platform import totp
 from lacatoni_ops.platform.authz import Papel, Utilizador
 from lacatoni_ops.platform.storage import armazem_do_ambiente
 from lacatoni_ops.web import criar_app
 from tests.conftest import TEST_URL
-from tests.helpers import novo_pedido_artigo
+from tests.helpers import novo_pedido_artigo, produzir
 
 if os.environ.get("LACATONI_E2E") != "1":
     pytest.skip("testes da interface: definir LACATONI_E2E=1", allow_module_level=True)
@@ -135,7 +136,7 @@ def _guardar_png() -> str:
     return armazem_do_ambiente().guardar(imagem, tipo="image/png", nome="m1.png").sha256
 
 
-@pytest.mark.parametrize("nome", ["Ana Comercial", "Marta Design", "Paulo Validador", "Admin Lacatoni"])
+@pytest.mark.parametrize("nome", ["Ana Comercial", "Marta Design", "Paulo Validador", "Admin Lacatoni", "Nuno Produção"])
 def test_every_menu_page_opens_without_errors(page: Page, nome: str) -> None:
     entrar(page, nome)
     paginas = [a.get_attribute("href") for a in page.locator("#nav a").all()]
@@ -434,3 +435,45 @@ def test_commercial_finds_the_guide_and_the_support_contact(page: Page, monkeypa
     expect(page.locator('#nav a[href="#/arranque"]')).to_have_count(0)
     page.locator('#nav a[href="#/ajuda"]').click()
     expect(page.locator("#suporte")).to_contain_text("Grupo de WhatsApp do piloto")
+
+
+def _aprovada_sem_artigos_novos(conn: psycopg.Connection) -> int:
+    row = conn.execute("SELECT proposta_id, id FROM proposta_versao WHERE email_envio_id = '<seed-p1@lacatoni.local>'"
+                       ).fetchone()
+    assert row
+    com.decidir_versao(conn, versao_id=row[1], decisao=com.Decisao.APROVAR,
+                       autor=_utilizador(conn, "Ana Comercial", Papel.COMERCIAL), evidencia="ok por email")
+    return int(row[0])
+
+
+def test_production_finishes_work_in_an_area_and_reverts_it(page: Page, conn: psycopg.Connection) -> None:
+    pid = _aprovada_sem_artigos_novos(conn)
+    oid = producao.lancar(conn, pid)
+    entrar(page, "Nuno Produção")
+    expect(page.locator("#main h1")).to_have_text("Produção")                   # quem não vê propostas começa aqui
+    expect(page.locator(".tab.on")).to_contain_text("Design")
+    expect(page.locator("#carteira tr")).to_have_count(4)                       # cabeçalho e 3 tamanhos
+    page.locator("#carteira tr").nth(1).locator("input").fill("10")
+    page.locator("#carteira [data-c]").first.click()
+    aviso(page, "Registado")
+    expect(page.locator(".tab", has_text="Corte estendimento")).to_contain_text("· 10")
+    page.goto(f"/#/producao/{oid}")
+    page.locator("[data-r]").first.click()
+    page.locator("#dialog #m").fill("contado a mais")
+    page.locator("#dialog #ok").click()
+    aviso(page, "Revertido")
+    expect(page.locator("[data-r]")).to_have_count(0)
+
+
+def test_planning_registers_the_invoice_made_in_the_sage(page: Page, conn: psycopg.Connection) -> None:
+    pid = _aprovada_sem_artigos_novos(conn)
+    produzir(conn, pid)
+    entrar(page, "Admin Lacatoni")
+    page.goto(f"/#/propostas/{pid}")
+    expect(page.locator("h1 .pill")).to_have_text("Pronta a faturar")
+    expect(page.locator("#a-canc")).to_have_count(0)
+    page.locator("#a-fat").click()
+    page.locator("#dialog #rf").fill("FA 2026/123")
+    page.locator("#dialog #ok").click()
+    aviso(page, "Fatura registada")
+    expect(page.locator("h1 .pill")).to_have_text("Registada")

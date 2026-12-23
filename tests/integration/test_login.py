@@ -144,6 +144,7 @@ def test_an_administrator_sets_up_the_authenticator_on_the_first_login(api: Test
     corpo = r.json()
     assert r.status_code == 200 and corpo["segundo_fator"] and corpo["configurar"]
     assert corpo["uri"].startswith("otpauth://totp/Lacatoni:rui%40lacatoni.pt?")
+    assert corpo["qr"].startswith("data:image/svg+xml;base64,")                 # para ler com a câmara
     assert api.get("/api/me").status_code == 401                               # ainda sem sessão
     assert confirmar(api, corpo["desafio"], "000000").status_code == 401
     ok = confirmar(api, corpo["desafio"], totp.codigo(corpo["segredo"], AGORA))
@@ -161,7 +162,7 @@ def test_an_administrator_signs_in_with_a_fresh_code(api: TestClient, conn: psyc
     pessoa(conn, "rui@lacatoni.pt", Papel.ADMINISTRACAO)
     segredo = admin_com_2fa(api, "rui@lacatoni.pt")
     r = entrar(api, "rui@lacatoni.pt").json()
-    assert r["segundo_fator"] and not r["configurar"] and "segredo" not in r and "uri" not in r
+    assert r["segundo_fator"] and not r["configurar"] and "segredo" not in r and "uri" not in r and "qr" not in r
     assert confirmar(api, r["desafio"], totp.codigo(segredo, AGORA)).status_code == 401   # já foi usado
     monkeypatch.setattr(acesso, "agora", lambda: AGORA + 30)
     ok = confirmar(api, r["desafio"], totp.codigo(segredo, AGORA + 30))

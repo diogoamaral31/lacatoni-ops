@@ -115,7 +115,7 @@ def test_full_flow_over_http(api: TestClient, conn: psycopg.Connection) -> None:
     assert api.post("/api/skus/validar", json={"ids": [pend[0]["id"]], "acao": "rejeitado"}, headers=h(val.id)).status_code == 422
     ok = api.post("/api/skus/validar", json={"ids": [pend[0]["id"]], "acao": "aprovado"}, headers=h(val.id))
     assert ok.json() == {"validados": 1}
-    assert api.get(f"/api/propostas/{pid}", headers=h(ana.id)).json()["estado"] == "a_registar_sage"
+    assert api.get(f"/api/propostas/{pid}", headers=h(ana.id)).json()["estado"] == "em_producao"
     assert api.get("/api/kpis", headers=h(ana.id)).status_code == 200
     assert api.get("/api/guardrail", headers=h(val.id)).json()["ativa"] is True
     assert api.get("/api/notificacoes", headers=h(val.id)).status_code == 200

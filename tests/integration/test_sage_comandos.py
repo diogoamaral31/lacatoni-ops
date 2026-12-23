@@ -1,4 +1,5 @@
-"""PE-201: a fila de comandos para o Sage nasce na mesma transação que o estado `a_registar_sage`."""
+"""PE-201: a fila de comandos para o Sage nasce na mesma transação que o estado `a_registar_sage` (pronta a
+faturar: produção concluída, ADR-0006). Aqui com a opção B (`sage.documento_pela_api`): também leva a encomenda."""
 from __future__ import annotations
 
 from decimal import Decimal
@@ -7,7 +8,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from lacatoni_ops import sage
+from lacatoni_ops import producao, sage
 from lacatoni_ops.catalogo import AcaoValidacao, ArtigoSage, importar_artigos
 from lacatoni_ops.comercial import (
     Decisao,
@@ -23,7 +24,7 @@ from lacatoni_ops.comercial import (
 )
 from lacatoni_ops.platform.authz import Papel
 from lacatoni_ops.platform.flags import set_flag
-from tests.helpers import novo_utilizador
+from tests.helpers import novo_utilizador, produzir
 from tests.integration.test_geracao_skus import Fluxo
 from tests.integration.test_web_api import api, h
 from tests.sage_falso import ligar_escrita
@@ -33,7 +34,7 @@ __all__ = ["api"]
 
 
 def pronta(conn: psycopg.Connection, codigo_sage: str | None = "C001") -> Fluxo:
-    """Uma proposta aprovada, com os SKUs validados: em `a_registar_sage`, ainda sem comandos."""
+    """Uma proposta aprovada, com os SKUs validados e a produção feita: em `a_registar_sage`, ainda sem comandos."""
     f = Fluxo(conn)
     conn.execute("UPDATE cliente SET codigo_sage = %s WHERE id = (SELECT cliente_id FROM proposta WHERE id = %s)",
                  (codigo_sage and f"{codigo_sage}{f.pid}", f.pid))
@@ -41,6 +42,8 @@ def pronta(conn: psycopg.Connection, codigo_sage: str | None = "C001") -> Fluxo:
     ids = gerar_skus_da_versao(conn, versao_id=f.vid, verificacao_sage_ok=True)
     validar_skus_das_versoes(conn, sku_ids=list(ids.values()), acao=AcaoValidacao.APROVAR,
                              validador=novo_utilizador(conn, Papel.VALIDADOR_SKU))
+    set_flag(conn, "sage.documento_pela_api", True, autor="teste")
+    produzir(conn, f.pid)
     return f
 
 
@@ -85,6 +88,8 @@ def test_the_order_has_the_lines_prices_and_personalisations(conn: psycopg.Conne
                         Personalizacao("NUMC", "8")])
     enviar_versao(conn, versao_id=v2, autor=f.ana, email_envio_id="<v2@y>")
     decidir_versao(conn, versao_id=v2, decisao=Decisao.APROVAR, autor=f.ana, evidencia="ok")
+    set_flag(conn, "sage.documento_pela_api", True, autor="teste")
+    produzir(conn, f.pid)
     assert sage.sincronizar_comandos(conn, f.pid).criados == 1                  # o artigo já existe no Sage
     row = conn.execute("SELECT payload FROM sage_comando").fetchone()
     assert row and row[0]["cliente_sage"] == "C77" and row[0]["ref_externa"].endswith("/2")
@@ -127,9 +132,11 @@ def test_a_shared_article_is_created_once_and_survives_the_other_proposal(conn: 
     conn.execute("SET session_replication_role = origin")
     assert sage.sincronizar_comandos(conn, f.pid).criados == 6
     assert sage.sincronizar_comandos(conn, g.pid).criados == 1                  # só a encomenda
-    cancelar_proposta(conn, proposta_id=f.pid, motivo="x", autor=f.ana)
+    criar_versao(conn, proposta_id=f.pid, autor=f.ana)                          # pronta a faturar já não se cancela:
+    cancelar_proposta(conn, proposta_id=f.pid, motivo="x", autor=f.ana)         # só depois de pedir alteração (C04)
     assert sage.sincronizar_comandos(conn, f.pid).cancelados == 1               # os artigos fazem falta à outra
     assert {e for _, _, e in comandos(conn, f.pid)[:5]} == {"PENDENTE"}
+    criar_versao(conn, proposta_id=g.pid, autor=g.ana)
     cancelar_proposta(conn, proposta_id=g.pid, motivo="x", autor=g.ana)
     sage.sincronizar_comandos(conn, g.pid)
     assert sage.sincronizar_comandos(conn, f.pid).cancelados == 5
@@ -145,9 +152,12 @@ def test_a_new_approved_version_replaces_the_waiting_commands(conn: psycopg.Conn
     assert {c[2] for c in comandos(conn, f.pid)} == {"PENDENTE"}                # só muda quando a nova for aprovada
     enviar_versao(conn, versao_id=v2, autor=f.ana, email_envio_id="<v2@y>")
     decidir_versao(conn, versao_id=v2, decisao=Decisao.APROVAR, autor=f.ana, evidencia="ok")
+    gerar_skus_da_versao(conn, versao_id=v2, verificacao_sage_ok=True)
+    assert estado_proposta_db(conn, f.pid) == "em_producao"
     conn.execute("UPDATE sage_comando SET estado = 'EXECUTANDO', lease_ate = now() + interval '5 min'"
                  " WHERE tipo = 'CRIAR_ENCOMENDA'")
-    gerar_skus_da_versao(conn, versao_id=v2, verificacao_sage_ok=True)
+    assert sage.sincronizar_comandos(conn, f.pid) == sage.Sincronizacao()      # em voo: os artigos de que depende ficam
+    produzir(conn, f.pid)
     r = sage.sincronizar_comandos(conn, f.pid)
     assert r.criados == 0 and r.bloqueio and "resultado" in r.bloqueio          # o que está em voo espera-se
     conn.execute("UPDATE sage_comando SET estado = 'PENDENTE', lease_ate = NULL WHERE tipo = 'CRIAR_ENCOMENDA'")
@@ -155,27 +165,37 @@ def test_a_new_approved_version_replaces_the_waiting_commands(conn: psycopg.Conn
     assert (r.criados, r.cancelados) == (6, 6)
 
 
-def test_over_http_the_approval_and_the_commands_are_one_transaction(
+def test_over_http_the_end_of_production_and_the_commands_are_one_transaction(
         api: TestClient, conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     ligar_escrita(conn, monkeypatch)
+    set_flag(conn, "sage.documento_pela_api", True, autor="teste")
     f = Fluxo(conn)
     conn.execute("UPDATE cliente SET codigo_sage = 'C1'")
     f.aprovar()
     ids = list(gerar_skus_da_versao(conn, versao_id=f.vid, verificacao_sage_ok=True).values())
     val = novo_utilizador(conn, Papel.VALIDADOR_SKU)
+    assert api.post("/api/skus/validar", headers=h(val.id), json={"ids": ids, "acao": "aprovado"}).status_code == 200
+    assert comandos(conn, f.pid) == [] and estado_proposta_db(conn, f.pid) == "em_producao"   # nada vai para o Sage
+    [ordem] = [o for o in producao.ordens(conn) if o.proposta_id == f.pid]                    # mas nasce a encomenda
+    rui = novo_utilizador(conn, Papel.PRODUCAO)
+    *antes, (ultima, n) = conn.execute("SELECT id, necessaria FROM operacao WHERE ordem_id = %s"
+                                       " ORDER BY item_id NULLS FIRST, passo", (ordem.id,)).fetchall()
+    for op, q in antes:
+        producao.concluir(conn, operacao_id=op, qtd=q, autor=rui)
 
     class Avariado:
         def assinar(self, **_: object) -> str:
             raise ValueError("o KMS respondeu mal")
     with monkeypatch.context() as m:
         m.setattr("lacatoni_ops.sage.comandos.assinador_do_ambiente", Avariado)
-        assert api.post("/api/skus/validar", headers=h(val.id), json={"ids": ids, "acao": "aprovado"}).status_code == 422
-    assert comandos(conn, f.pid) == [] and estado_proposta_db(conn, f.pid) == "aguarda_validacao_sku"
+        r = api.post(f"/api/producao/operacoes/{ultima}/concluir", headers=h(rui.id), json={"qtd": n})
+        assert r.status_code == 422
+    assert comandos(conn, f.pid) == [] and estado_proposta_db(conn, f.pid) == "em_producao"
+    assert conn.execute("SELECT concluida FROM operacao WHERE id = %s", (ultima,)).fetchone() == (0,)
 
-    assert api.post("/api/skus/validar", headers=h(val.id), json={"ids": ids, "acao": "aprovado"}).status_code == 200
-    assert len(comandos(conn, f.pid)) == 6 and estado_proposta_db(conn, f.pid) == "a_registar_sage"
-    assert api.post(f"/api/propostas/{f.pid}/cancelar", headers=h(f.ana.id), json={"motivo": "x"}).status_code == 200
-    assert {c[2] for c in comandos(conn, f.pid)} == {"CANCELADO"}
+    r = api.post(f"/api/producao/operacoes/{ultima}/concluir", headers=h(rui.id), json={"qtd": n})
+    assert r.status_code == 201 and r.json()["estado"] == "a_registar_sage"
+    assert len(comandos(conn, f.pid)) == 6
 
 
 def test_the_owner_sees_why_it_is_stuck(api: TestClient, conn: psycopg.Connection,

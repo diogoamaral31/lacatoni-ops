@@ -8,9 +8,10 @@ let ME = null, CAT = null, REV = null, PID = null, POLL = null;
 const ESTADOS = {
   em_preparacao: ["Em preparação", ""], aguarda_design: ["Aguarda Design", "warn"], aguarda_cliente: ["Aguarda cliente", ""],
   a_codificar: ["A codificar", "warn"], aguarda_validacao_sku: ["Aguarda validação SKU", "warn"],
-  a_registar_sage: ["A registar no Sage", "ok"], erro_sage: ["Erro Sage", "bad"], registada: ["Registada", "ok"],
+  a_registar_sage: ["Pronta a faturar", "ok"], erro_sage: ["Erro Sage", "bad"], registada: ["Registada", "ok"],
   em_producao: ["Em produção", "ok"], cancelada: ["Cancelada", "mut"]};
-const ORDEM = ["em_preparacao", "aguarda_design", "aguarda_cliente", "a_codificar", "aguarda_validacao_sku", "a_registar_sage", "registada", "em_producao"];
+const ORDEM = ["em_preparacao", "aguarda_design", "aguarda_cliente", "a_codificar", "aguarda_validacao_sku", "em_producao", "a_registar_sage", "registada"];
+const CANCELAVEL = ORDEM.slice(0, 6);      // ADR-0006: até em produção (a encomenda suspende-se); pronta a faturar, já não
 const VERSAO = {rascunho: ["Rascunho", "mut"], pendente: ["Pendente", "warn"], aprovada: ["Aprovada", "ok"], nao_aprovada: ["Não aprovada", "bad"], substituida: ["Substituída", "mut"], desistida: ["Abandonada", "mut"]};
 const TAREFA = {pedida: ["À espera do Design", "warn"], entregue: ["Maquete entregue", "ok"]};
 const pill = (e, m = ESTADOS) => { const [t, c] = m[e] || [e, ""]; return `<span class="pill ${c}">${esc(t)}</span>`; };
@@ -76,7 +77,9 @@ function segundoFator(r) {
   ecraLogin(`<form id="f2" class="card" style="max-width:460px">
     ${r.configurar ? `<h2>Configura a app autenticadora</h2>
       <p class="small">Quem administra a app confirma a entrada com um código do telemóvel. Instala o Google Authenticator ou o Microsoft Authenticator,
-      escolhe <b>adicionar conta</b> e <b>introduzir chave</b>, e escreve esta chave (ou toca <a href="${esc(r.uri)}">aqui</a>, no telemóvel):</p>
+      escolhe <b>adicionar conta</b> e <b>ler código QR</b>, e aponta a câmara para este código:</p>
+      ${r.qr && /^data:image\/svg\+xml;base64,/.test(r.qr) ? `<img id="qr" src="${esc(r.qr)}" alt="Código QR da app autenticadora" width="200" height="200" style="background:#fff;padding:8px;border-radius:6px">` : ""}
+      <p class="small">Sem câmara? Escolhe <b>introduzir chave</b> e escreve esta (ou toca <a href="${esc(r.uri)}">aqui</a>, no telemóvel):</p>
       <p class="mono" id="segredo" style="font-size:16px;letter-spacing:.05em">${esc(r.segredo.match(/.{1,4}/g).join(" "))}</p>`
       : '<h2>Código de confirmação</h2><p class="small">Escreve o código de 6 dígitos da app autenticadora, ou um dos códigos de recuperação.</p>'}
     <div class="f"><label for="codigo">Código</label><input id="codigo" inputmode="numeric" autocomplete="one-time-code" required maxlength="12"></div>
@@ -118,7 +121,7 @@ async function arrancar() {
   $("#login").hidden = true; $("#shell").hidden = false;
   CAT = await api("/catalogos");
   const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/triagem", "Triagem", () => pode("editar_proposta")], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
-    ["#/design", "Design", () => pode("gerir_tarefa_design") || pode("editar_proposta")], ["#/skus", "SKUs a validar", () => pode("validar_sku")],
+    ["#/design", "Design", () => pode("gerir_tarefa_design") || pode("editar_proposta")], ["#/skus", "SKUs a validar", () => pode("validar_sku")], ["#/producao", "Produção", () => pode("ver_producao")],
     ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/clientes", "Clientes", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/utilizadores", "Utilizadores", () => pode("gerir_utilizadores")], ["#/arranque", "Arranque", () => pode("gerir_adocao")], ["#/kpis", "KPIs", () => true], ["#/notificacoes", "Notificações", () => true], ["#/ajuda", "Ajuda", () => true]];
   $("#nav").innerHTML = nav.filter(n => n[2]()).map(n => `<a href="${n[0]}" data-h="${n[0]}">${n[1]}</a>`).join("");
   $("#me").innerHTML = `<b>${esc(ME.nome)}</b><small>${esc(ME.papeis.join(", "))}</small><a href="#" id="sair" class="small">Terminar sessão</a>`;
@@ -133,16 +136,17 @@ const rotas = [[/^#\/propostas\/(\d+)$/, p => proposta(+p[1])], [/^#\/propostas$
   [/^#\/design$/, () => design()], [/^#\/skus$/, () => skus()], [/^#\/precos$/, () => precos()], [/^#\/kpis$/, () => kpis()],
   [/^#\/notificacoes$/, () => notificacoes()], [/^#\/pipeline$/, () => pipeline()], [/^#\/catalogos$/, () => catalogosAdmin()],
   [/^#\/clientes$/, () => clientesPrefixos()], [/^#\/alertas$/, () => alertasPagina()], [/^#\/utilizadores$/, () => utilizadores()], [/^#\/triagem$/, () => triagem()],
-  [/^#\/arranque$/, () => arranque()], [/^#\/ajuda$/, () => ajuda()]];
+  [/^#\/arranque$/, () => arranque()], [/^#\/ajuda$/, () => ajuda()], [/^#\/producao$/, () => producaoPagina()], [/^#\/producao\/(\d+)$/, p => ordemProducao(+p[1])]];
 async function rota() {
   clearInterval(POLL);
-  const h = location.hash || "#/propostas";
+  const inicio = pode("ver_proposta") ? "#/propostas" : pode("ver_producao") ? "#/producao" : "#/notificacoes";
+  const h = location.hash || inicio;
   $$("#nav a").forEach(a => a.classList.toggle("on", h.startsWith(a.dataset.h)));
   for (const [re, fn] of rotas) {
     const m = h.match(re);
     if (m) { try { await fn(m); } catch (e) { $("#main").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; } return; }
   }
-  location.hash = "#/propostas";
+  location.hash = inicio;
 }
 
 // ------------------------------------------------------------ propostas
@@ -233,8 +237,9 @@ async function proposta(id, versao) {
     if (d.estado === "a_codificar") acoes.push('<button class="btn p" id="a-skus">Gerar SKUs</button>');
     if (!["rascunho", "pendente"].includes(ultima.estado)) acoes.push('<button class="btn" id="a-nv">Nova versão</button>');
     if (d.pode_desistir) acoes.push('<button class="btn" id="a-desist">Desistir da alteração</button>');
-    if (d.estado !== "em_producao") acoes.push('<button class="btn d" id="a-canc">Cancelar</button>');
+    if (CANCELAVEL.includes(d.estado)) acoes.push('<button class="btn d" id="a-canc">Cancelar</button>');
   }
+  if (d.estado === "a_registar_sage" && pode("registar_fatura")) acoes.unshift('<button class="btn p" id="a-fat">Registar fatura</button>');
   const corrigir = d.e_dono && !d.cancelada && d.estado === "a_codificar" && v && v.id === ultima.id ? artigosACorrigir(d) : [];
   $("#main").innerHTML = `<a href="#/propostas" class="small mut">← Propostas</a>
     <div class="top"><div><h1><span class="mono">${esc(d.numero)}</span> ${pill(d.estado)}</h1><p class="sub">${esc(d.cliente)}${d.e_dono ? " · a tua proposta" : ""}</p>
@@ -261,6 +266,8 @@ async function proposta(id, versao) {
   on("#a-skus", () => agir(async () => { await api(`/versoes/${ultima.versao_aprovada || ultima.id}/gerar-skus`, {method: "POST"}); proposta(id); }, "SKUs gerados"));
   on("#a-canc", () => modal('<h2>Cancelar proposta</h2><div class="f"><label>Motivo (obrigatório)</label><textarea id="m"></textarea></div><div class="row"><button class="btn d" id="ok">Cancelar proposta</button><button class="btn" onclick="fechar()">Voltar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/cancelar`, {method: "POST", body: {motivo: $("#m", m).value}}); fechar(); proposta(id); }, "Proposta cancelada"); }));
+  on("#a-fat", () => modal('<h2>Registar fatura</h2><p class="sub">Depois de criares a fatura no Sage, escreve aqui o número dela. A proposta fica registada.</p><div class="f"><label>Número da fatura no Sage</label><input id="rf" maxlength="60"></div><div class="row"><button class="btn p" id="ok">Registar</button><button class="btn" onclick="fechar()">Voltar</button></div>',
+    m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/fatura`, {method: "POST", body: {ref_sage: $("#rf", m).value}}); fechar(); proposta(id); }, "Fatura registada"); }));
   on("#a-resp", () => respostaDialog(id, ultima.id));
   on("#a-desist", () => modal('<h2>Desistir da alteração</h2><p class="sub">A proposta volta à última versão aprovada. O que foi pedido depois dela fica abandonado.</p><div class="f"><label>Motivo (obrigatório)</label><textarea id="md"></textarea></div><div class="row"><button class="btn p" id="ok">Voltar à versão aprovada</button><button class="btn" onclick="fechar()">Cancelar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/desistir-alteracao`, {method: "POST", body: {motivo: $("#md", m).value}}); fechar(); proposta(id); }, "Alteração abandonada"); }));
@@ -552,7 +559,7 @@ async function alertasPagina() {
 }
 
 // ------------------------------------------------------------ utilizadores
-const PAPEIS = [["comercial", "Comercial"], ["design", "Design"], ["validador_sku", "Validador de SKU"], ["planeamento", "Planeamento"], ["administracao", "Administração"]];
+const PAPEIS = [["comercial", "Comercial"], ["design", "Design"], ["validador_sku", "Validador de SKU"], ["planeamento", "Planeamento"], ["producao", "Produção"], ["administracao", "Administração"]];
 async function utilizadores() {
   const us = await api("/utilizadores"), nomePapel = Object.fromEntries(PAPEIS);
   $("#main").innerHTML = `<div class="top"><div><h1>Utilizadores</h1><p class="sub">Quem entra na app e o que pode fazer. Ninguém se apaga: desativa-se.</p></div><button class="btn p" id="novo">+ Novo utilizador</button></div>

@@ -4,8 +4,8 @@ quantas horas úteis, e um realce por limiares configuráveis por estado.
 O estado calcula-se em lote (poucos pedidos, sem N+1). "Desde quando" é a data do último evento de
 *transição* da proposta (ou a criação); eventos que não mudam o estado (preço editado, lembrete,
 dúvida, flag...) não repõem o relógio. Limites conhecidos: a validação de SKUs só deixa rasto na
-auditoria, por isso o tempo em `a_registar_sage` conta desde a geração dos SKUs; `em_producao`
-não se deriva antes de haver ligação à produção (PE-210). As propostas não canceladas
+auditoria, por isso o tempo em `em_producao` pode contar desde a geração dos SKUs; `a_registar_sage` conta
+desde o fim da produção (evento `producao_concluida`, ADR-0006). As propostas não canceladas
 carregam-se todas e filtram-se em Python: aceitável ao volume atual (medido em test_pipeline).
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ ATIVOS = (EP.EM_PREPARACAO, EP.AGUARDA_DESIGN, EP.AGUARDA_CLIENTE, EP.A_CODIFICA
 ESPERA_DE: dict[EstadoProposta, str] = {
     EP.EM_PREPARACAO: "comercial", EP.AGUARDA_DESIGN: "Design", EP.AGUARDA_CLIENTE: "cliente",
     EP.A_CODIFICAR: "comercial", EP.AGUARDA_VALIDACAO_SKU: "Validador de SKU",
-    EP.A_REGISTAR_SAGE: "Sage (automático)", EP.ERRO_SAGE: "Administração",
+    EP.A_REGISTAR_SAGE: "Faturação (Sage)", EP.ERRO_SAGE: "Administração",
 }
 
 

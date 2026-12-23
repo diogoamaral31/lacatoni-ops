@@ -21,7 +21,7 @@ from lacatoni_ops.design import estado_proposta, estados_em_lote
 from lacatoni_ops.pipeline import Nivel, definir_limiar, limiares, nivel_de, pipeline
 from lacatoni_ops.platform.authz import Papel, Recusado, Utilizador
 from lacatoni_ops.platform.calendario import horas_uteis_entre
-from tests.helpers import novo_cliente, novo_pedido_artigo, novo_sku, novo_utilizador
+from tests.helpers import novo_cliente, novo_pedido_artigo, novo_sku, novo_utilizador, produzir
 
 pytestmark = pytest.mark.db
 
@@ -47,7 +47,7 @@ def test_batch_states_match_the_one_by_one_derivation(conn: psycopg.Connection) 
     enviar(conn, ana, v3)                                         # aguarda_cliente
     p4, v4 = proposta(conn, ana)
     enviar(conn, ana, v4)
-    decidir_versao(conn, versao_id=v4, decisao=Decisao.APROVAR, autor=ana, evidencia="ok")  # a_registar_sage
+    decidir_versao(conn, versao_id=v4, decisao=Decisao.APROVAR, autor=ana, evidencia="ok")  # em_producao
     p5, _ = proposta(conn, ana)
     cancelar_proposta(conn, proposta_id=p5, motivo="x", autor=ana)  # cancelada
     p6, _ = proposta(conn, ana, artigo_novo=True)
@@ -143,6 +143,8 @@ def test_a_proposal_with_an_active_sage_document_is_registered_and_leaves_the_pi
     pid, vid = proposta(conn, ana)
     enviar(conn, ana, vid)
     decidir_versao(conn, versao_id=vid, decisao=Decisao.APROVAR, autor=ana, evidencia="ok")
+    assert pipeline(conn, ana).total == 0                                       # em produção: fora do pipeline
+    produzir(conn, pid)
     assert [i.estado for i in pipeline(conn, ana).itens] == ["a_registar_sage"]
     conn.execute("INSERT INTO proposta_sage_doc (proposta_id, versao_id, ref_externa, estado) VALUES (%s, %s, %s, 'ATIVO')",
                  (pid, vid, f"P{pid}V1"))

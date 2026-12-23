@@ -10,7 +10,7 @@ import psycopg
 from lacatoni_ops.catalogo import kn4
 from lacatoni_ops.design import tempo_em_design
 from lacatoni_ops.interpretacao import custo_por_email, recall_aprovacao
-from lacatoni_ops.platform.calendario import horas_uteis_entre
+from lacatoni_ops.platform.calendario import horas_uteis_entre, minutos_uteis
 from lacatoni_ops.platform.estatistica import percentil, wilson
 from lacatoni_ops.sage import divergencias_das_encomendas, resultado_dos_comandos
 
@@ -190,3 +190,30 @@ def ks7_divergencias(conn: psycopg.Connection, desde: datetime, ate: datetime) -
     if not leituras:
         return Medida(0)
     return Medida(leituras, extra={"valor": float(ultima or 0)})
+
+
+def ks5_disponibilidade_do_escritor(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Minutos úteis com pelo menos um heartbeat sobre os minutos úteis, desde a primeira batida de sempre (antes
+    de haver Bridge não se mede) até ao fim da janela ou agora."""
+    row = conn.execute("SELECT min(em), now() FROM sage_heartbeat").fetchone()
+    if row is None or row[0] is None:
+        return Medida(0)
+    inicio, fim = max(desde, row[0]), min(ate, row[1])
+    if fim <= inicio:
+        return Medida(0)
+    uteis = minutos_uteis(inicio, fim)
+    if not uteis:
+        return Medida(0)
+    com = {r[0] for r in conn.execute(
+        "SELECT DISTINCT date_trunc('minute', em) FROM sage_heartbeat WHERE em >= %s AND em < %s", (inicio, fim))}
+    return Medida(len(uteis), extra={"taxa": sum(m in com for m in uteis) / len(uteis)})
+
+
+def ks6_detecao_de_falha(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Por incidente (aviso de silêncio da Bridge entregue na janela): minutos do último heartbeat antes do aviso
+    até à entrega. O pior fica em `max`."""
+    minutos = [float(r[0]) for r in conn.execute(
+        "SELECT extract(epoch FROM n.enviada_em - (SELECT max(b.em) FROM sage_heartbeat b WHERE b.em <= n.criada_em))"
+        " / 60 FROM notificacao n WHERE n.chave LIKE 'alerta:bridge\\_em\\_silencio:%%' AND n.estado = 'enviada'"
+        " AND n.enviada_em >= %s AND n.enviada_em < %s", (desde, ate)) if r[0] is not None]
+    return _medida(minutos, {"max": max(minutos) if minutos else None})

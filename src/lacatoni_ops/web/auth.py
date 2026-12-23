@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from lacatoni_ops.platform import acesso, sessoes
+from lacatoni_ops.platform.qr import qr_data_uri
 
 from .comum import Conn, cookie_seguro, exigir_cabecalho_da_app, nome_do_cookie
 
@@ -51,7 +52,7 @@ def entrar(body: Credenciais, conn: Conn, request: Request) -> JSONResponse:
         return _com_sessao({"segundo_fator": False}, e.sessao)
     corpo: dict[str, object] = {"segundo_fator": True, "desafio": e.desafio, "configurar": e.configurar}
     if e.configurar:
-        corpo |= {"segredo": e.segredo, "uri": e.uri}
+        corpo |= {"segredo": e.segredo, "uri": e.uri, "qr": qr_data_uri(e.uri) if e.uri else None}
     return JSONResponse(corpo)
 
 

@@ -58,6 +58,7 @@ from lacatoni_ops.platform.storage import (
 )
 
 from . import admin, adocao, auth, bridge, correio
+from . import producao as rotas_producao
 from .bridge import com_sage
 from .comum import Conn, User
 from .comum import proposta_ou_404 as _proposta_ou_404
@@ -398,8 +399,17 @@ def preco_linha(lid: int, body: Preco, conn: Conn, u: User) -> dict[str, Any]:
     return {"preco": str(body.preco)}
 
 
-# Canal de email de desenvolvimento: guarda o que "enviou" em memória. O adaptador Graph substitui-o (PE-003).
+# Canal de email de desenvolvimento: guarda o que "enviou" em memória. Com LACATONI_SMTP_HOST, envia-se pelo
+# correio da Lacatoni (PE-003); em produção nunca se finge um envio.
 CANAL_DEV = cm.CanalClienteFake()
+
+
+def canal_cliente() -> cm.CanalCliente:
+    if os.environ.get("LACATONI_SMTP_HOST"):
+        return cm.canal_email_do_ambiente()
+    if em_producao():
+        raise cm.EnvioFalhou("não há servidor de email configurado (LACATONI_SMTP_HOST)")
+    return CANAL_DEV
 
 
 @router.get("/propostas/{pid}/contactos")
@@ -442,7 +452,7 @@ def pdf_do_envio(eid: int, conn: Conn, u: User) -> Response:
 @router.post("/envios/{eid}/confirmar")
 def confirmar_envio(eid: int, conn: Conn, u: User) -> dict[str, Any]:
     _, pid = _envio_da_proposta(conn, u, eid)
-    r = cm.confirmar_envio(conn, envio_id=eid, autor=u, armazem=_armazem(), canal=CANAL_DEV)
+    r = cm.confirmar_envio(conn, envio_id=eid, autor=u, armazem=_armazem(), canal=canal_cliente())
     return {"message_id": r.message_id, "ja_enviado": r.ja_enviado, "estado": des.estado_proposta(conn, pid).value}
 
 
@@ -480,6 +490,20 @@ def cancelar(pid: int, body: Cancelar, conn: Conn, u: User) -> dict[str, str]:
     _proposta_ou_404(conn, u, pid)
     with com_sage(conn, pid):
         des.cancelar_proposta(conn, proposta_id=pid, motivo=body.motivo, autor=u)
+    return {"estado": des.estado_proposta(conn, pid).value}
+
+
+class Fatura(BaseModel):
+    ref_sage: str = Field(max_length=60)
+
+
+@router.post("/propostas/{pid}/fatura")
+def registar_fatura(pid: int, body: Fatura, conn: Conn, u: User) -> dict[str, str]:
+    """ADR-0006, opção A: a fatura criada no Sage por uma pessoa fica registada na proposta pronta a faturar."""
+    exigir(u, Acao.REGISTAR_FATURA)
+    _proposta_ou_404(conn, u, pid)
+    with com_sage(conn, pid):
+        com.registar_fatura(conn, proposta_id=pid, ref_sage=body.ref_sage, autor=u)
     return {"estado": des.estado_proposta(conn, pid).value}
 
 
@@ -856,6 +880,7 @@ def criar_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(bridge.router)
     app.include_router(bridge.gestao)
+    app.include_router(rotas_producao.router)
     configurar_logging()
     proximo_aviso = 0.0       # no máximo uma tentativa de aviso por minuto
 

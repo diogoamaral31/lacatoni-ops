@@ -27,6 +27,7 @@ from lacatoni_ops.platform.segredos import AssinadorIndisponivel, assinador_do_a
 
 LOG = logging.getLogger("lacatoni.sage")
 FLAG_ESCRITA = "sage.escrita"
+FLAG_DOCUMENTO = "sage.documento_pela_api"   # opção B do ADR-0006; desligada: só artigos (opção A)
 _LOCK_FILA = 201                        # uma só proposta de cada vez a acrescentar à fila
 _NIVEIS = (7, 9, 13, 15)                # pai, malha, cor e SKU: prefixos do código de 15 caracteres
 _NOME_NIVEL = {7: "pai", 9: "malha", 13: "cor", 15: "sku"}
@@ -76,12 +77,15 @@ def bloqueio_do_registo(conn: psycopg.Connection, proposta_id: int) -> str | Non
 
 
 def sincronizar_pendentes(conn: psycopg.Connection) -> int:
-    """Rede de segurança do worker: propostas prontas sem comandos e comandos de propostas que mudaram.
+    """Rede de segurança do worker: propostas prontas a faturar sem comandos e comandos de propostas que mudaram.
     Devolve quantos comandos criou."""
     ids = [int(r[0]) for r in conn.execute(
         "SELECT p.id FROM proposta p WHERE p.cancelada_em IS NULL AND p.versao_aprovada_id IS NOT NULL"
+        " AND EXISTS (SELECT 1 FROM proposta_producao_concluida x WHERE x.versao_id = p.versao_aprovada_id)"
         " AND NOT EXISTS (SELECT 1 FROM sage_comando c WHERE c.versao_id = p.versao_aprovada_id"
         "                 AND c.tipo = 'CRIAR_ENCOMENDA')"
+        " AND NOT EXISTS (SELECT 1 FROM proposta_sage_doc d WHERE d.versao_id = p.versao_aprovada_id"
+        "                 AND d.estado = 'ATIVO')"
         " UNION SELECT c.proposta_id FROM sage_comando c JOIN proposta p ON p.id = c.proposta_id"
         " WHERE c.estado IN ('PENDENTE', 'LEASED')"
         " AND (p.cancelada_em IS NOT NULL OR c.versao_id IS DISTINCT FROM p.versao_aprovada_id)"
@@ -96,7 +100,8 @@ def sincronizar_pendentes(conn: psycopg.Connection) -> int:
 
 
 def _por_enfileirar(conn: psycopg.Connection, proposta_id: int) -> int | None:
-    """A versão aprovada, se a proposta está em `a_registar_sage` e ainda não tem encomenda na fila."""
+    """A versão aprovada, se a proposta está em `a_registar_sage` (produção concluída, ADR-0006) e ainda não tem
+    encomenda na fila. Na opção A nunca a tem: repete-se, e só cria os artigos que faltem."""
     if not is_enabled(conn, FLAG_ESCRITA) or estado_proposta_db(conn, proposta_id) != EstadoProposta.A_REGISTAR_SAGE:
         return None
     row = conn.execute("SELECT p.versao_aprovada_id FROM proposta p WHERE p.id = %s AND NOT EXISTS (SELECT 1"
@@ -182,6 +187,8 @@ def _enfileirar(conn: psycopg.Connection, proposta_id: int, versao_id: int) -> i
             acima = [ids[codigo[:t]] for t in _NIVEIS if t < tamanho][-1:]
             ids[codigo] = int(existente[0]) if existente else criar(
                 "CRIAR_ARTIGO", codigo, {"codigo": codigo, "nivel": _NOME_NIVEL[tamanho]}, acima)
+    if not is_enabled(conn, FLAG_DOCUMENTO):        # opção A: a fatura cria-a uma pessoa no Sage
+        return criados
     ref = f"{numero}/{n}"
     criar("CRIAR_ENCOMENDA", ref, {"ref_externa": ref, "cliente_sage": cliente, "linhas": _linhas(conn, versao_id)},
           [ids[s] for s in em_falta])

@@ -1,5 +1,5 @@
-"""Teste de contrato das portas: corre contra cada adaptador registado.
-O adaptador real (Graph) junta-se a `ADAPTADORES_CLIENTE`/`INTERNO` quando existir (PE-117, Q8)."""
+"""Teste de contrato das portas: corre contra cada adaptador registado. O canal de email real (SMTP para enviar,
+IMAP para receber: o correio da Lacatoni é um servidor próprio) corre aqui sobre servidores falsos."""
 import pytest
 
 from lacatoni_ops.comunicacao import (
@@ -10,8 +10,9 @@ from lacatoni_ops.comunicacao import (
     MensagemSaida,
     Notificacao,
 )
+from tests.email_falso import CanalEmailFalso
 
-ADAPTADORES_CLIENTE = [CanalClienteFake]
+ADAPTADORES_CLIENTE = [CanalClienteFake, CanalEmailFalso]
 ADAPTADORES_INTERNO = [CanalInternoFake]
 
 

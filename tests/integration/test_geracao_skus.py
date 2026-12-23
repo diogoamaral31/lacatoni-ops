@@ -89,7 +89,7 @@ def test_full_flow_to_validated_skus(conn: psycopg.Connection) -> None:
     val = novo_utilizador(conn, Papel.VALIDADOR_SKU)
     validar_skus(conn, sku_ids=list(ids.values()), acao=AcaoValidacao.APROVAR, validador=val,
                  aprovador_da_versao_id=f.ana.id)
-    assert estado_proposta_db(conn, f.pid) == EP.A_REGISTAR_SAGE
+    assert estado_proposta_db(conn, f.pid) == EP.EM_PRODUCAO
     assert conn.execute("SELECT count(*) FROM evento WHERE tipo='skus_gerados'").fetchone() == (1,)
 
 
@@ -109,7 +109,7 @@ def test_guardrail_off_skips_human_validation(conn: psycopg.Connection) -> None:
     desligar_guardrail(conn, autores=[novo_utilizador(conn, Papel.ADMINISTRACAO),
                                       novo_utilizador(conn, Papel.ADMINISTRACAO)])
     gerar_skus_da_versao(conn, versao_id=f.vid, verificacao_sage_ok=True)
-    assert estado_proposta_db(conn, f.pid) == EP.A_REGISTAR_SAGE
+    assert estado_proposta_db(conn, f.pid) == EP.EM_PRODUCAO
 
 
 def test_sage_unverified_generates_nothing(conn: psycopg.Connection) -> None:

@@ -101,6 +101,34 @@ O login é próprio ([ADR-0005](adr/0005-login-proprio.md)): email e palavra-pas
 
 Esqueceu-se da palavra-passe: a administração gera um link novo ("Link de acesso"). Perdeu o telemóvel sem códigos de recuperação: outro administrador carrega em "Repor 2FA" ou, se não houver outro, `--repor-2fa EMAIL` no servidor.
 
+## 4. Correio da Lacatoni (IMAP e SMTP)
+
+O email é um servidor próprio. Pedir ao responsável: o servidor e as portas (IMAP 993, SMTP 587 com STARTTLS), a
+caixa de onde a app envia e as que lê, e uma senha **só para a app** em cada caixa (se o servidor o permitir).
+
+1. No servidor da app, as variáveis `LACATONI_IMAP_HOST`, `LACATONI_SMTP_HOST` e `LACATONI_EMAIL_REMETENTE` (ver
+   `.env.example`). A senha vai num ficheiro fora do Git, indicado em `LACATONI_EMAIL_SENHA_FILE` (ou uma por caixa:
+   `LACATONI_EMAIL_SENHA_<CAIXA>_FILE`).
+2. A leitura é só de leitura (não marca nada como lido) e começa nas caixas registadas na app.
+3. Está feito quando um envio de teste chega a uma caixa externa e a resposta aparece na triagem.
+
+Sem `LACATONI_SMTP_HOST`, em produção a app recusa enviar em vez de fingir que enviou.
+
+## 5. Escritor de artigos no Sage (ADR-0006)
+
+Só depois do diagnóstico (1.1), numa **cópia** da base do Sage, e com a flag `sage.escrita` ligada pela
+administração.
+
+1. Na página de administração da Bridge, autorizar um dispositivo "escritor" e guardar o token num ficheiro fora do
+   Git (por exemplo `C:\segredos\escritor-token`). O escritor roda-o sozinho de 24 em 24 horas e grava-o ali.
+2. Variáveis de ambiente na máquina da Lacatoni: `LACATONI_BRIDGE_URL` (https), `SAGE_ESCRITOR_TOKEN_FILE` e
+   `SAGE_ARTIGOS_COLUNAS` (as colunas obrigatórias de `ARTIGOS` que o diagnóstico mostrou, com os valores a usar).
+3. Testar um ciclo: `.venv\Scripts\python -m lacatoni_ops.sage --escrever --uma-vez`.
+4. Depois, a correr sempre (um ciclo por minuto, que é também o heartbeat do KS5). Agendar só com acordo, fora do
+   pico de carga do servidor.
+
+O escritor só cria artigos. As faturas cria-as uma pessoa no Sage e regista-as na proposta (opção A).
+
 ## Resto da instalação
 - Entrega, observabilidade, segredos e worker: [runbook de operação](runbooks/PE-125-126-127-operacao.md).
 - Arranque do piloto com os comerciais: [runbook PE-124](runbooks/PE-124-adocao.md).

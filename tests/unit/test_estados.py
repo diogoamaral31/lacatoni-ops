@@ -29,22 +29,24 @@ VERSAO_OK = {(EV.RASCUNHO, EV.PENDENTE), (EV.PENDENTE, EV.APROVADA),
              (EV.PENDENTE, EV.NAO_APROVADA), (EV.APROVADA, EV.SUBSTITUIDA),
              (EV.RASCUNHO, EV.DESISTIDA), (EV.PENDENTE, EV.DESISTIDA)}
 
+# ADR-0006: depois de aprovada e codificada vai para a produção; o Sage só recebe no fim (faturação).
 PRE_PRODUCAO = [EP.EM_PREPARACAO, EP.AGUARDA_DESIGN, EP.AGUARDA_CLIENTE, EP.A_CODIFICAR,
-                EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE, EP.ERRO_SAGE, EP.REGISTADA]
+                EP.AGUARDA_VALIDACAO_SKU]
 PROPOSTA_OK = {
     (EP.EM_PREPARACAO, EP.AGUARDA_DESIGN), (EP.EM_PREPARACAO, EP.AGUARDA_CLIENTE),
     (EP.AGUARDA_DESIGN, EP.EM_PREPARACAO),
     (EP.AGUARDA_CLIENTE, EP.EM_PREPARACAO), (EP.AGUARDA_CLIENTE, EP.A_CODIFICAR),
-    (EP.AGUARDA_CLIENTE, EP.A_REGISTAR_SAGE),
-    (EP.A_CODIFICAR, EP.AGUARDA_VALIDACAO_SKU), (EP.A_CODIFICAR, EP.A_REGISTAR_SAGE),
-    (EP.AGUARDA_VALIDACAO_SKU, EP.A_CODIFICAR), (EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE),
+    (EP.AGUARDA_CLIENTE, EP.EM_PRODUCAO),
+    (EP.A_CODIFICAR, EP.AGUARDA_VALIDACAO_SKU), (EP.A_CODIFICAR, EP.EM_PRODUCAO),
+    (EP.AGUARDA_VALIDACAO_SKU, EP.A_CODIFICAR), (EP.AGUARDA_VALIDACAO_SKU, EP.EM_PRODUCAO),
+    (EP.EM_PRODUCAO, EP.A_REGISTAR_SAGE),
     (EP.A_REGISTAR_SAGE, EP.REGISTADA), (EP.A_REGISTAR_SAGE, EP.ERRO_SAGE),
     (EP.A_REGISTAR_SAGE, EP.EM_PREPARACAO),
     (EP.A_CODIFICAR, EP.EM_PREPARACAO), (EP.AGUARDA_VALIDACAO_SKU, EP.EM_PREPARACAO),
     (EP.ERRO_SAGE, EP.A_REGISTAR_SAGE), (EP.ERRO_SAGE, EP.EM_PREPARACAO),
-    (EP.REGISTADA, EP.EM_PRODUCAO), (EP.REGISTADA, EP.EM_PREPARACAO),
+    (EP.REGISTADA, EP.EM_PREPARACAO),
     (EP.EM_PRODUCAO, EP.EM_PREPARACAO),
-} | {(de, EP.CANCELADA) for de in PRE_PRODUCAO}
+} | {(de, EP.CANCELADA) for de in [*PRE_PRODUCAO, EP.EM_PRODUCAO]}
 
 
 @pytest.mark.parametrize(("de", "para"), list(product(EV, EV)))
@@ -65,16 +67,18 @@ def test_proposal_transitions_exhaustive(de: EP, para: EP) -> None:
             validar_transicao_proposta(de, para)
 
 
-def test_cancelled_is_terminal_and_production_cannot_be_cancelled() -> None:
+def test_cancelled_is_terminal_and_what_is_ready_to_invoice_cannot_be_cancelled() -> None:
     assert not any(de == EP.CANCELADA for de, _ in PROPOSTA_OK)
-    with pytest.raises(TransicaoInvalida):
-        validar_transicao_proposta(EP.EM_PRODUCAO, EP.CANCELADA)
+    validar_transicao_proposta(EP.EM_PRODUCAO, EP.CANCELADA)     # o cliente desiste: a encomenda fica suspensa
+    for de in (EP.A_REGISTAR_SAGE, EP.REGISTADA):
+        with pytest.raises(TransicaoInvalida):
+            validar_transicao_proposta(de, EP.CANCELADA)
 
 
 def test_derivation_covers_every_fact_combination() -> None:
     nomes = ["cancelada", "versao_rascunho", "versao_pendente", "mais_recente_aprovada",
              "artigos_novos", "skus_gerados", "skus_validados", "guardrail_ativa", "sem_maquete",
-             "erro_sage", "registada", "em_producao"]
+             "erro_sage", "registada", "producao_concluida"]
     for valores in product([False, True], repeat=len(nomes)):
         f = FactosProposta(**dict(zip(nomes, valores, strict=True)))
         e = estado_proposta(f)
@@ -96,16 +100,16 @@ def test_happy_path_walkthrough_only_uses_allowed_transitions() -> None:
         FactosProposta(mais_recente_aprovada=True, artigos_novos=True, skus_gerados=True),
         FactosProposta(mais_recente_aprovada=True, artigos_novos=True, skus_gerados=True,
                        skus_validados=True),
-        FactosProposta(mais_recente_aprovada=True, registada=True),
-        FactosProposta(mais_recente_aprovada=True, registada=True, em_producao=True),
+        FactosProposta(mais_recente_aprovada=True, producao_concluida=True),
+        FactosProposta(mais_recente_aprovada=True, producao_concluida=True, registada=True),
         # C04: alteração pós-aprovação, e depois nova aprovação sem artigos novos
-        FactosProposta(versao_rascunho=True, em_producao=True),
-        FactosProposta(versao_pendente=True, em_producao=True),
+        FactosProposta(versao_rascunho=True, producao_concluida=True),
+        FactosProposta(versao_pendente=True, producao_concluida=True),
         FactosProposta(mais_recente_aprovada=True),
     ]
     esperados = [EP.EM_PREPARACAO, EP.AGUARDA_DESIGN, EP.EM_PREPARACAO, EP.AGUARDA_CLIENTE,
-                 EP.A_CODIFICAR, EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE, EP.REGISTADA,
-                 EP.EM_PRODUCAO, EP.EM_PREPARACAO, EP.AGUARDA_CLIENTE, EP.A_REGISTAR_SAGE]
+                 EP.A_CODIFICAR, EP.AGUARDA_VALIDACAO_SKU, EP.EM_PRODUCAO, EP.A_REGISTAR_SAGE,
+                 EP.REGISTADA, EP.EM_PREPARACAO, EP.AGUARDA_CLIENTE, EP.EM_PRODUCAO]
     estados = [estado_proposta(p) for p in passos]
     assert estados == esperados
     for de, para in zip(estados, estados[1:], strict=False):
@@ -116,16 +120,17 @@ def test_happy_path_walkthrough_only_uses_allowed_transitions() -> None:
 def test_without_guardrail_skips_sku_validation() -> None:
     f = FactosProposta(mais_recente_aprovada=True, artigos_novos=True, skus_gerados=True,
                        guardrail_ativa=False)
-    assert estado_proposta(f) == EP.A_REGISTAR_SAGE
+    assert estado_proposta(f) == EP.EM_PRODUCAO
 
 
 def test_error_and_retry_and_unapproved_latest() -> None:
-    aprovada = FactosProposta(mais_recente_aprovada=True)
-    com_erro = FactosProposta(mais_recente_aprovada=True, erro_sage=True)
+    pronta = FactosProposta(mais_recente_aprovada=True, producao_concluida=True)
+    com_erro = FactosProposta(mais_recente_aprovada=True, producao_concluida=True, erro_sage=True)
     assert estado_proposta(com_erro) == EP.ERRO_SAGE
-    assert estado_proposta(aprovada) == EP.A_REGISTAR_SAGE  # reprocessar
+    assert estado_proposta(pronta) == EP.A_REGISTAR_SAGE  # reprocessar
+    assert estado_proposta(FactosProposta(mais_recente_aprovada=True)) == EP.EM_PRODUCAO
     # última versão não aprovada e sem rascunho: a alteração continua em preparação (C04)
-    assert estado_proposta(FactosProposta(em_producao=True)) == EP.EM_PREPARACAO
+    assert estado_proposta(FactosProposta(producao_concluida=True)) == EP.EM_PREPARACAO
 
 
 @pytest.mark.parametrize(("n", "estado", "esperado"), [

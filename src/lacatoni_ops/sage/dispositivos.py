@@ -86,3 +86,4 @@ def rodar_token(conn: psycopg.Connection, dispositivo_id: int) -> str:
 
 def registar_heartbeat(conn: psycopg.Connection, dispositivo_id: int) -> None:
     conn.execute("UPDATE sage_dispositivo SET heartbeat_em = now() WHERE id = %s", (dispositivo_id,))
+    conn.execute("INSERT INTO sage_heartbeat (dispositivo_id) VALUES (%s)", (dispositivo_id,))   # KS5, KS6

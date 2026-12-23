@@ -10,7 +10,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from lacatoni_ops import sage
-from lacatoni_ops.comercial import cancelar_proposta, estado_proposta_db
+from lacatoni_ops.comercial import cancelar_proposta, criar_versao, estado_proposta_db
 from lacatoni_ops.comunicacao import projetar_notificacoes
 from lacatoni_ops.platform.authz import Papel, Recusado
 from lacatoni_ops.platform.flags import set_flag
@@ -227,7 +227,9 @@ def test_a_cancelled_order_is_never_handed_out(cena: tuple[BridgeFalsa, Fluxo], 
         b.executando(cmd)
         b.confirmar(cmd, *b.escrever(cmd))
     _expirar(conn)
-    cancelar_proposta(conn, proposta_id=f.pid, motivo="x", autor=f.ana)        # ninguém chegou a cancelar os comandos
+    criar_versao(conn, proposta_id=f.pid, autor=f.ana)                          # pronta a faturar: só se cancela
+    cancelar_proposta(conn, proposta_id=f.pid, motivo="x", autor=f.ana)        # depois de pedir alteração (C04);
+    #                                                                             ninguém chegou a cancelar os comandos
     assert b.lease() is None
     assert b.encomendas == {}
 
@@ -241,6 +243,7 @@ def test_alerts_for_silence_and_orders_to_cancel_by_hand(cena: tuple[BridgeFalsa
     b.post("/heartbeat")
     b.correr()
     assert sage.alertas_da_bridge(conn) == []
+    criar_versao(conn, proposta_id=f.pid, autor=f.ana)
     cancelar_proposta(conn, proposta_id=f.pid, motivo="x", autor=f.ana)
     [a] = sage.alertas_da_bridge(conn)
     assert a.codigo == "sage_anular_a_mao" and "BC0001" in a.mensagem

@@ -88,7 +88,7 @@ from .resposta import (
     resolver_versao,
     versao_anterior,
 )
-from .sage_doc import marcar_erro_sage, registar_documento_sage
+from .sage_doc import marcar_erro_sage, marcar_producao_concluida, registar_documento_sage, registar_fatura
 from .servico import (
     Conflito,
     Decisao,
@@ -107,7 +107,7 @@ from .servico import (
 )
 
 __all__ = [
-    "marcar_erro_sage", "registar_documento_sage",
+    "marcar_erro_sage", "marcar_producao_concluida", "registar_documento_sage", "registar_fatura",
     "PrefixosCliente", "definir_prefixos_do_cliente", "prefixos_do_cliente", "prefixos_dos_clientes",
     "RespostaCliente", "ResultadoResposta", "TipoResposta", "VersaoNaoResolvida", "diff_para_decisao",
     "registar_resposta", "resolver_versao", "versao_anterior", "trocar_pedido_artigo",

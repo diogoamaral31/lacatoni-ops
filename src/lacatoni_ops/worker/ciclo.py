@@ -1,4 +1,4 @@
-"""Um ciclo do worker: ingerir, avisar dos alertas, notificar e aplicar a retenção. Cada passo é independente: a falha de
+"""Um ciclo do worker: ingerir, lançar a produção, avisar dos alertas, notificar e aplicar a retenção. Cada passo é independente: a falha de
 um fica registada e não impede os outros. Um lock na base garante um só ciclo de cada vez."""
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from lacatoni_ops.kpi import verificar_kp4
 from lacatoni_ops.operacao import alertas_da_operacao
 from lacatoni_ops.platform.janela import hoje
 from lacatoni_ops.platform.storage import ArmazemObjetos
+from lacatoni_ops.producao import lancar_pendentes
 from lacatoni_ops.sage import expirar_leases, sincronizar_pendentes
 
 LOG = logging.getLogger("lacatoni.worker")
@@ -35,6 +36,7 @@ class ResultadoCiclo:
     enviadas: int = 0
     falhadas: int = 0
     apagadas: int = 0
+    lancadas: int = 0
     erros: list[str] = field(default_factory=list)
 
 
@@ -65,12 +67,15 @@ def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObje
         if valor := verificar_kp4(conn, hoje()):
             LOG.error("KP4: decisões sem autor humano", extra={"valor": valor})
 
+    def produzir() -> None:
+        r.lancadas = lancar_pendentes(conn)
+
     def sage() -> None:
         expirar_leases(conn)
         sincronizar_pendentes(conn)
 
     passos: list[tuple[str, Callable[[], None]]] = [
-        ("KP4", verificar), ("Sage", sage), ("alertas", alertar), ("notificações", notificar), ("retenção", reter)]
+        ("KP4", verificar), ("produção", produzir), ("Sage", sage), ("alertas", alertar), ("notificações", notificar), ("retenção", reter)]
     if fonte is not None:
         passos.insert(0, ("ingestão", lambda: ingerir(fonte)))
     try:

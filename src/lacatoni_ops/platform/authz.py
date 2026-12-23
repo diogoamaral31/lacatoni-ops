@@ -16,6 +16,7 @@ class Papel(StrEnum):
     VALIDADOR_SKU = "validador_sku"
     PLANEAMENTO = "planeamento"
     ADMINISTRACAO = "administracao"
+    PRODUCAO = "producao"                 # regista o trabalho feito nas áreas (ADR-0006)
 
 
 class Acao(StrEnum):
@@ -34,6 +35,10 @@ class Acao(StrEnum):
     VER_AUDITORIA = "ver_auditoria"
     GERIR_BRIDGE = "gerir_bridge"
     GERIR_ADOCAO = "gerir_adocao"
+    VER_PRODUCAO = "ver_producao"
+    REGISTAR_PRODUCAO = "registar_producao"
+    PLANEAR_PRODUCAO = "planear_producao"
+    REGISTAR_FATURA = "registar_fatura"   # opção A do ADR-0006: a fatura foi criada no Sage por uma pessoa
 
 
 P = Papel
@@ -56,6 +61,10 @@ MATRIZ: dict[Acao, frozenset[Papel]] = {
     A.VER_AUDITORIA: frozenset({P.ADMINISTRACAO}),
     A.GERIR_BRIDGE: frozenset({P.ADMINISTRACAO}),
     A.GERIR_ADOCAO: frozenset({P.ADMINISTRACAO}),
+    A.VER_PRODUCAO: frozenset({P.COMERCIAL, P.DESIGN, P.PLANEAMENTO, P.ADMINISTRACAO, P.PRODUCAO}),
+    A.REGISTAR_PRODUCAO: frozenset({P.PRODUCAO, P.PLANEAMENTO}),
+    A.PLANEAR_PRODUCAO: frozenset({P.PLANEAMENTO, P.ADMINISTRACAO}),
+    A.REGISTAR_FATURA: frozenset({P.PLANEAMENTO, P.ADMINISTRACAO}),
 }
 
 # Quem vê propostas de qualquer comercial (o comercial só vê as suas).

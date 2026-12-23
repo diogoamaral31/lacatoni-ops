@@ -69,31 +69,33 @@ class EstadoProposta(StrEnum):
 
 
 EP = EstadoProposta
-# A `cancelada` pode vir de qualquer estado anterior a `em_producao` (depois é decisão da produção).
+# ADR-0006: aprovada e codificada vai para a produção; só quando a produção termina segue para o Sage
+# (faturação). A `cancelada` pode vir de qualquer estado até `em_producao` (a encomenda de produção suspende-se);
+# pronta a faturar já não se cancela.
 _PRE_PRODUCAO = (EP.EM_PREPARACAO, EP.AGUARDA_DESIGN, EP.AGUARDA_CLIENTE, EP.A_CODIFICAR,
-                 EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE, EP.ERRO_SAGE, EP.REGISTADA)
+                 EP.AGUARDA_VALIDACAO_SKU)
 TRANSICOES_PROPOSTA: frozenset[tuple[EstadoProposta, EstadoProposta]] = frozenset({
     (EP.EM_PREPARACAO, EP.AGUARDA_DESIGN),
     (EP.EM_PREPARACAO, EP.AGUARDA_CLIENTE),
     (EP.AGUARDA_DESIGN, EP.EM_PREPARACAO),
     (EP.AGUARDA_CLIENTE, EP.EM_PREPARACAO),
     (EP.AGUARDA_CLIENTE, EP.A_CODIFICAR),
-    (EP.AGUARDA_CLIENTE, EP.A_REGISTAR_SAGE),
+    (EP.AGUARDA_CLIENTE, EP.EM_PRODUCAO),
     (EP.A_CODIFICAR, EP.AGUARDA_VALIDACAO_SKU),
-    (EP.A_CODIFICAR, EP.A_REGISTAR_SAGE),
+    (EP.A_CODIFICAR, EP.EM_PRODUCAO),
     (EP.A_CODIFICAR, EP.EM_PREPARACAO),             # C04 antes de haver SKUs
     (EP.AGUARDA_VALIDACAO_SKU, EP.EM_PREPARACAO),   # C04 com SKUs por validar
     (EP.AGUARDA_VALIDACAO_SKU, EP.A_CODIFICAR),
-    (EP.AGUARDA_VALIDACAO_SKU, EP.A_REGISTAR_SAGE),
+    (EP.AGUARDA_VALIDACAO_SKU, EP.EM_PRODUCAO),
+    (EP.EM_PRODUCAO, EP.A_REGISTAR_SAGE),        # produção concluída: pronta a faturar
     (EP.A_REGISTAR_SAGE, EP.REGISTADA),
     (EP.A_REGISTAR_SAGE, EP.ERRO_SAGE),
     (EP.A_REGISTAR_SAGE, EP.EM_PREPARACAO),   # alteração pós-aprovação (C04)
     (EP.ERRO_SAGE, EP.A_REGISTAR_SAGE),
     (EP.ERRO_SAGE, EP.EM_PREPARACAO),         # C04
-    (EP.REGISTADA, EP.EM_PRODUCAO),
     (EP.REGISTADA, EP.EM_PREPARACAO),         # C04
     (EP.EM_PRODUCAO, EP.EM_PREPARACAO),       # C04
-}) | frozenset((de, EP.CANCELADA) for de in _PRE_PRODUCAO)
+}) | frozenset((de, EP.CANCELADA) for de in (*_PRE_PRODUCAO, EP.EM_PRODUCAO))   # em produção: a encomenda suspende-se
 
 
 def validar_transicao_proposta(de: EstadoProposta, para: EstadoProposta) -> None:
@@ -103,7 +105,7 @@ def validar_transicao_proposta(de: EstadoProposta, para: EstadoProposta) -> None
 
 @dataclass(frozen=True)
 class FactosExternos:
-    """Factos que não vêm das versões: design, validação de SKUs, Sage e produção.
+    """Factos que não vêm das versões: design, validação de SKUs, Sage e produção (`producao_concluida`).
     Quem os projeta (design, sage, produção) preenche-os; por omissão, nada aconteceu."""
 
     sem_maquete: bool = False
@@ -111,7 +113,7 @@ class FactosExternos:
     guardrail_ativa: bool = True
     erro_sage: bool = False
     registada: bool = False
-    em_producao: bool = False
+    producao_concluida: bool = False
 
 
 @dataclass(frozen=True)
@@ -128,7 +130,7 @@ class FactosProposta:
     sem_maquete: bool = False
     erro_sage: bool = False
     registada: bool = False
-    em_producao: bool = False
+    producao_concluida: bool = False      # a encomenda de produção da versão aprovada terminou
 
 
 def estado_proposta(f: FactosProposta) -> EstadoProposta:
@@ -142,8 +144,6 @@ def estado_proposta(f: FactosProposta) -> EstadoProposta:
     if not f.mais_recente_aprovada:
         # sem versões, ou a última não foi aprovada: a alteração continua em preparação (C04)
         return EP.EM_PREPARACAO
-    if f.em_producao:
-        return EP.EM_PRODUCAO
     if f.registada:
         return EP.REGISTADA
     if f.erro_sage:
@@ -154,7 +154,7 @@ def estado_proposta(f: FactosProposta) -> EstadoProposta:
         if f.skus_gerados and f.guardrail_ativa and not f.skus_validados and not f.skus_rejeitados:
             return EP.AGUARDA_VALIDACAO_SKU
         return EP.A_CODIFICAR
-    return EP.A_REGISTAR_SAGE
+    return EP.A_REGISTAR_SAGE if f.producao_concluida else EP.EM_PRODUCAO
 
 
 # Abandonar uma alteração (C04) repõe o estado da versão aprovada. É uma tabela à parte: nenhuma outra

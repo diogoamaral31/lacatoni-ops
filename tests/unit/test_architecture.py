@@ -15,14 +15,15 @@ DEPENDENCIES: dict[str, set[str]] = {
     "design": {"comercial", "catalogo"},
     "comunicacao": {"comercial", "design"},
     "web": {"comercial", "catalogo", "design", "comunicacao", "kpi", "sage", "pipeline", "ingestao",
-            "interpretacao", "operacao", "adocao"},
+            "interpretacao", "operacao", "adocao", "producao"},
     "pipeline": {"comercial", "design"},   # vista operacional: estado, espera e limiares
     "kpi": {"comercial", "catalogo", "design", "interpretacao", "sage"},   # só leitura, para o painel
     "ingestao": {"comercial", "catalogo"},        # correio, triagem e extração determinística (F3)
     "interpretacao": {"comercial", "catalogo", "ingestao"},   # porta do LLM e validação (F3)
-    "adocao": {"comercial", "catalogo", "ingestao"},   # arranque do piloto e uso semanal (PE-124)
+    "adocao": {"comercial", "catalogo", "ingestao"},
+    "producao": {"comercial", "catalogo"},    # encomendas de produção e carteira por área (ADR-0006)
     "operacao": {"adocao", "comunicacao", "ingestao", "interpretacao", "kpi", "sage"},   # alertas (PE-126)
-    "worker": {"comunicacao", "ingestao", "interpretacao", "kpi", "operacao", "sage"},   # trabalho periódico (PE-117)
+    "worker": {"comunicacao", "ingestao", "interpretacao", "kpi", "operacao", "producao", "sage"},   # trabalho periódico (PE-117)
 }
 SHARED = {"kernel", "platform"}  # qualquer módulo os pode usar; não dependem dos módulos
 

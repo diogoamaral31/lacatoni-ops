@@ -35,13 +35,14 @@ DEFINICOES = (
     Definicao("KI8", "Custo do LLM", 1, "≤ 40 €/mês, cerca de 0,01 € por email", 30, 1, "€"),
     Definicao("KS3", "Tempo até ao registo no Sage", 1, "p95 ≤ 10 min de relógio", 28, unidade="min"),
     Definicao("KS4", "Comandos do Sage sem intervenção", 1, "≥ 98 %", 28, unidade="%"),
+    Definicao("KS5", "Disponibilidade do escritor", 1, "≥ 99 % dos minutos úteis", 30, 1, "%"),
+    Definicao("KS6", "Deteção de falha do escritor", 1, "≤ 6 min do último sinal ao aviso entregue", 30, 1, "min"),
     Definicao("KS7", "Divergências app e Sage", 1, "0 por resolver há mais de 1 dia útil", 7, 1, "n"),
 )
 _POR_DECIDIR = "precisa do golden set e do shadow (Q13 em aberto)"
 _SEM_SAGE = "precisa da leitura diária do Sage (PE-207)"
 _SEM_CAIXA = "precisa de uma caixa de correio real"
 _SEM_ESCRITOR = "precisa do escritor do Sage a correr (ADR-0006)"
-_SEM_HISTORICO = "precisa do histórico de heartbeats do escritor"
 POR_MEDIR: tuple[tuple[str, str, str], ...] = (
     ("KN1", "Anulações pré-aprovação", _SEM_SAGE), ("KN3", "Colisões de SKU", _SEM_SAGE),
     ("KN5", "Artigos pendentes na conversão", _SEM_SAGE), ("KN6", "Cobertura do pipeline", _SEM_SAGE),
@@ -49,13 +50,13 @@ POR_MEDIR: tuple[tuple[str, str, str], ...] = (
     ("KI3", "Falsas aprovações", _POR_DECIDIR), ("KI4", "Sugestões aceites sem edição", _POR_DECIDIR),
     ("KI5", "Erros escapados", _POR_DECIDIR), ("KI6", "Latência da ingestão", _SEM_CAIXA),
     ("KI9", "Mensagens perdidas", _SEM_CAIXA), ("KS1", "Encomendas digitadas à mão", _SEM_ESCRITOR),
-    ("KS2", "Duplicados no Sage", _SEM_SAGE), ("KS5", "Disponibilidade do escritor", _SEM_HISTORICO),
-    ("KS6", "Deteção de falha do escritor", _SEM_HISTORICO),
+    ("KS2", "Duplicados no Sage", _SEM_SAGE),
 )
 _FUNCS = {"KN2": q.kn2_tempo_de_codigos, "KN4": q.kn4_correcao_humana, "KN7": q.kn7_lead_time,
           "KN8": q.kn8_resposta_a_alteracao, "KN9": q.kn9_versoes_por_proposta, "KP4": q.kp4_diario,
           "KI3R": q.ki3_recall_de_aprovacao, "KI7": q.ki7_associacao_automatica, "KI8": q.ki8_custo_do_llm,
-          "KS3": q.ks3_tempo_ate_ao_registo, "KS4": q.ks4_sucesso_sem_intervencao, "KS7": q.ks7_divergencias}
+          "KS3": q.ks3_tempo_ate_ao_registo, "KS4": q.ks4_sucesso_sem_intervencao,
+          "KS5": q.ks5_disponibilidade_do_escritor, "KS6": q.ks6_detecao_de_falha, "KS7": q.ks7_divergencias}
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,7 @@ configuração (a Lacatoni indica o seu concelho); os nacionais calculam-se."""
 from __future__ import annotations
 
 from collections.abc import Collection
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 LISBOA = ZoneInfo("Europe/Lisbon")
@@ -63,3 +63,21 @@ def horas_uteis_entre(inicio: datetime, fim: datetime,
                 total += (fi - ini).total_seconds() / 3600
         dia += timedelta(days=1)
     return total
+
+
+def minutos_uteis(inicio: datetime, fim: datetime, municipais: Collection[date] = ()) -> list[datetime]:
+    """O início (em UTC) de cada minuto útil inteiro em [inicio, fim)."""
+    a, b = _lisboa(inicio), _lisboa(fim)
+    out: list[datetime] = []
+    dia = a.date()
+    while dia <= b.date():
+        if e_dia_util(dia, municipais):
+            m = max(a, datetime.combine(dia, ABERTURA, tzinfo=LISBOA))
+            if m.second or m.microsecond:
+                m = m.replace(second=0, microsecond=0) + timedelta(minutes=1)
+            fecha = min(b, datetime.combine(dia, FECHO, tzinfo=LISBOA))
+            while m + timedelta(minutes=1) <= fecha:
+                out.append(m.astimezone(UTC))
+                m += timedelta(minutes=1)
+        dia += timedelta(days=1)
+    return out

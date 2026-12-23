@@ -1,3 +1,4 @@
+from .email import CanalEmail, canal_email_do_ambiente
 from .envio import (
     EnvioFalhou,
     PreVisualizacaoEnvio,
@@ -38,7 +39,7 @@ from .portas import (
 __all__ = [
     "CANAIS", "CanalInApp", "CanalPorPreferencia", "ItemInbox", "definir_preferencia", "ler_inbox", "marcar_lida",
     "preferencia_de",
-    "AnexoSaida", "DadosPdf", "EnvioFalhou", "LinhaPdf", "MaquetePdf", "PreVisualizacaoEnvio", "ResultadoEnvio",
+    "AnexoSaida", "CanalEmail", "canal_email_do_ambiente", "DadosPdf", "EnvioFalhou", "LinhaPdf", "MaquetePdf", "PreVisualizacaoEnvio", "ResultadoEnvio",
     "assunto_da", "confirmar_envio", "gerar_pdf", "preparar_envio",
     "CanalCliente", "CanalClienteFake", "CanalIndisponivel", "CanalInterno", "CanalInternoFake",
     "MensagemEntrada", "MensagemSaida", "Notificacao", "avisar_alertas", "enviar_pendentes", "notificacoes_falhadas",

@@ -27,6 +27,7 @@ from .dispositivos import (
     autenticar_dispositivo,
     criar_dispositivo,
     listar_dispositivos,
+    registar_heartbeat,
     revogar_dispositivo,
     rodar_token,
 )
@@ -44,7 +45,7 @@ from .sync import (
 __all__ = ["CONTRATO", "FLAG_ESCRITA", "divergencias_das_encomendas", "resultado_dos_comandos", "LEASE", "MAX_TENTATIVAS", "Dispositivo", "ItemLido", "LeaseRecusado",
            "Sincronizacao", "alertas_da_bridge", "autenticar_dispositivo", "bloqueio_do_registo", "confirmar_comando",
            "criar_dispositivo", "expirar_leases", "falhar_comando", "heartbeat", "listar_dispositivos",
-           "marcar_executando", "obter_comando", "registar_leitura", "renovar_lease", "revogar_dispositivo",
+           "marcar_executando", "obter_comando", "registar_heartbeat", "registar_leitura", "renovar_lease", "revogar_dispositivo",
            "rodar_token", "sincronizar_comandos", "sincronizar_pendentes",
            "ARTIGOS_SQL", "CLIENTES_SQL", "LeitorSQL", "LeitorSage", "SageError", "alertas_do_sage", "assert_read_only",
            "atraso_minutos", "cadeia_de_ligacao",

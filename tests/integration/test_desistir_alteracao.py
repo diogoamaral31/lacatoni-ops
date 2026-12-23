@@ -67,7 +67,7 @@ def test_abandoning_a_draft_goes_back_to_the_approved_version(conn: psycopg.Conn
     v2 = a.nova()
     assert a.estado() == EP.EM_PREPARACAO
     assert a.desistir() == [v2]
-    assert a.estado() == EP.A_REGISTAR_SAGE
+    assert a.estado() == EP.EM_PRODUCAO
     assert a.versoes() == [(1, "aprovada", False), (2, "desistida", True)]
     assert conn.execute("SELECT versao_vigente_id, versao_aprovada_id FROM proposta WHERE id = %s",
                         (a.pid,)).fetchone() == (a.v1, a.v1)
@@ -82,7 +82,7 @@ def test_refused_versions_of_the_alteration_are_set_aside_too(conn: psycopg.Conn
     v3 = pedir_alteracao(conn, versao_id=v2, autor=a.ana, evidencia="outra vez")
     assert a.desistir() == [v2, v3]
     assert a.versoes() == [(1, "aprovada", False), (2, "nao_aprovada", True), (3, "desistida", True)]
-    assert a.estado() == EP.A_REGISTAR_SAGE
+    assert a.estado() == EP.EM_PRODUCAO
 
 
 def test_a_late_approval_of_an_abandoned_version_is_an_exception(conn: psycopg.Connection) -> None:
@@ -214,7 +214,7 @@ def test_abandoning_over_http(api: TestClient, conn: psycopg.Connection, tmp_pat
     antes = api.get(f"/api/propostas/{a.pid}", headers=h(a.ana.id)).json()
     assert antes["pode_desistir"] is True and antes["versao"] == v2
     r = api.post(f"/api/propostas/{a.pid}/desistir-alteracao", headers=h(a.ana.id), json={"motivo": "desistiu"})
-    assert r.status_code == 200 and r.json()["estado"] == "a_registar_sage"
+    assert r.status_code == 200 and r.json()["estado"] == "em_producao"
     depois = api.get(f"/api/propostas/{a.pid}", headers=h(a.ana.id)).json()
     assert depois["pode_desistir"] is False and depois["versao"] == a.v1
     assert [(v["estado"], v["desistida"]) for v in depois["versoes"]] == [("aprovada", False), ("desistida", True)]

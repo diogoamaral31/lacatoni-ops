@@ -13,7 +13,13 @@ from typing import Any
 
 import psycopg
 
-from lacatoni_ops.comercial import Conflito, marcar_erro_sage, registar_documento_sage
+from lacatoni_ops.comercial import (
+    Conflito,
+    EstadoProposta,
+    estado_proposta_db,
+    marcar_erro_sage,
+    registar_documento_sage,
+)
 from lacatoni_ops.platform.alertas import Alerta, Gravidade
 from lacatoni_ops.platform.flags import is_enabled
 
@@ -221,7 +227,7 @@ def _conciliar(conn: psycopg.Connection, tipo: str, item: ItemLido) -> bool:
                        (tipo, item.referencia)).fetchone()
     encomenda = tipo == "CRIAR_ENCOMENDA"
     if row is None:                     # o Sage tem muitos artigos que a app nunca pediu
-        return not encomenda
+        return _registar_pela_referencia(conn, item) if encomenda else True
     _bloquear_propostas(conn, int(row[0]))
     c = _ler(conn, int(row[0]))
     ref_sage = item.ref_sage or ("" if encomenda else item.referencia)
@@ -289,3 +295,23 @@ def alertas_da_bridge(conn: psycopg.Connection) -> list[Alerta]:
         out.append(Alerta("sage_anular_a_mao", Gravidade.CRITICO,
                           f"encomendas a anular à mão no Sage: {', '.join(sobram[:10])}{mais}"))
     return out
+
+
+def _registar_pela_referencia(conn: psycopg.Connection, item: ItemLido) -> bool:
+    """Opção A do ADR-0006: a fatura foi criada no Sage por uma pessoa, com a referência da proposta. Só conta se a
+    proposta estiver pronta a faturar (ou já registada com o mesmo documento)."""
+    numero, _, n = item.referencia.rpartition("/")
+    if not item.ref_sage or not n.isdigit():
+        return False
+    row = conn.execute("SELECT p.id, v.id FROM proposta p JOIN proposta_versao v ON v.id = p.versao_aprovada_id"
+                       " WHERE p.numero = %s AND v.n = %s", (numero, int(n))).fetchone()
+    if row is None:
+        return False
+    pid, vid = int(row[0]), int(row[1])
+    if conn.execute("SELECT 1 FROM proposta_sage_doc WHERE versao_id = %s AND estado = 'ATIVO' AND ref_sage = %s",
+                    (vid, item.ref_sage)).fetchone():
+        return True
+    if estado_proposta_db(conn, pid) != EstadoProposta.A_REGISTAR_SAGE:
+        return False
+    registar_documento_sage(conn, proposta_id=pid, versao_id=vid, ref_externa=item.referencia, ref_sage=item.ref_sage)
+    return True

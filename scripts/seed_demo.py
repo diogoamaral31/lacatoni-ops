@@ -35,6 +35,7 @@ from lacatoni_ops.ingestao import FonteFalsa, adicionar_caixa, email_falso, inge
 from lacatoni_ops.platform.authz import Papel, Utilizador
 from lacatoni_ops.platform.migrate import migrate
 from lacatoni_ops.platform.storage import armazem_do_ambiente
+from lacatoni_ops.producao import lancar_pendentes
 
 PRECOS = """tipo;chave;escalao_qtd;valor;inicio;fim
 pai;26LC012;1;12,50;2026-01-01;2026-12-31
@@ -98,6 +99,7 @@ def main() -> None:
             utilizador(conn, "Paulo Validador", Papel.VALIDADOR_SKU)
             utilizador(conn, "Admin Lacatoni", Papel.ADMINISTRACAO, Papel.PLANEAMENTO)
             utilizador(conn, "Sofia Admin", Papel.ADMINISTRACAO)
+            utilizador(conn, "Nuno Produção", Papel.PRODUCAO)
 
             for c, n in (("LC", "Leões do Clube"), ("MT", "Merchandising")):
                 adicionar_valor(conn, "prefixo", c, n)
@@ -158,8 +160,9 @@ def main() -> None:
             enviar_versao_com_maquetes(conn, versao_id=v3, autor=rui, email_envio_id="<seed-p3@lacatoni.local>")
             decidir_versao(conn, versao_id=v3, decisao=Decisao.APROVAR, autor=rui, evidencia="Email do cliente: 'aprovado'")
             gerar_skus_da_versao(conn, versao_id=v3, verificacao_sage_ok=True)
+            lancar_pendentes(conn)              # as aprovadas e codificadas viram encomendas de produção
         semear_correio(conn)
-    print("Seed concluído. Utilizadores: Ana/Rui (comercial), Marta (design), Paulo (validador), Admin.")
+    print("Seed concluído. Utilizadores: Ana/Rui (comercial), Marta (design), Paulo (validador), Nuno (produção), Admin.")
 
 
 if __name__ == "__main__":

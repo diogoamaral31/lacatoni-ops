@@ -55,8 +55,19 @@
 
 ## Consequências
 
-- O código atual enfileira os comandos na **aprovação** (PE-201). Fica desligado (flag `sage.escrita`) até o momento
-  passar para "pronta a faturar", que depende do módulo de produção desta app.
+- ~~O código atual enfileira os comandos na **aprovação** (PE-201).~~ **Feito (2026-12-23):** a proposta aprovada e
+  codificada passa a `em_producao` e ganha uma encomenda de produção na mesma transação; quando tudo está embalado
+  passa a `a_registar_sage` ("pronta a faturar") e só aí nascem os comandos. A escrita continua desligada (flag
+  `sage.escrita`).
+- Opção A por omissão: a fila só leva `CRIAR_ARTIGO`. A pessoa que cria a fatura no Sage regista-a na proposta
+  ("Registar fatura", papéis planeamento e administração), ou a leitura de encomendas encontra-a pela referência
+  `LAC-P-…/n`. A flag `sage.documento_pela_api` liga a opção B (também `CRIAR_ENCOMENDA`).
+- Cancelar só até `em_producao` (a encomenda de produção fica suspensa com o motivo); pronta a faturar já não se
+  cancela, só depois de pedir alteração (C04).
+- O escritor SQL está em `python -m lacatoni_ops.sage --escrever`: só `SELECT` e um `INSERT` parametrizado em
+  `dbo.ARTIGOS`, com as colunas obrigatórias em `SAGE_ARTIGOS_COLUNAS` (do diagnóstico). Testado contra um SQLite;
+  ainda não correu contra nenhum Sage. Falta verificar a assinatura dos comandos (chave pública do KMS, D20) e a
+  janela de escrita fora das horas de carga.
 - `CRIAR_ENCOMENDA` mantém-se no contrato só para a opção B; com a opção A o escritor só recebe `CRIAR_ARTIGO`.
 - Os KPIs KN1 (anulações pré-aprovação) e KN5 passam a ser 0 por construção dentro do âmbito da app; continuam a medir-se
   pela leitura do Sage para a baseline.

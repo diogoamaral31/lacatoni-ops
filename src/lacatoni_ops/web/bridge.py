@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, model_validator
 
-from lacatoni_ops import sage
+from lacatoni_ops import producao, sage
 
 from .comum import Conn, User
 
@@ -27,10 +27,12 @@ LeaseToken = Annotated[int, Field(ge=1, le=2**62)]
 
 @contextmanager
 def com_sage(conn: psycopg.Connection, *propostas: int) -> Iterator[None]:
-    """O que muda a proposta e os comandos para o Sage gravam-se juntos, ou nenhum (A1)."""
+    """O que muda a proposta, a encomenda de produção e os comandos para o Sage gravam-se juntos, ou nenhum (A1):
+    a proposta que entra em produção ganha a encomenda; a que é cancelada suspende-a (ADR-0006)."""
     with conn.transaction():
         yield
         for pid in sorted(set(propostas)):
+            producao.lancar(conn, pid)
             sage.sincronizar_comandos(conn, pid)
 
 

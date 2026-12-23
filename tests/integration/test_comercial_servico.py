@@ -100,7 +100,7 @@ def test_happy_path_without_new_articles(ctx: Ctx) -> None:
     assert estado_proposta_db(ctx.conn, ctx.pid) == EP.AGUARDA_CLIENTE
     ctx.aprovar(vid)
     assert ctx.estado_versao(vid) == "aprovada"
-    assert estado_proposta_db(ctx.conn, ctx.pid) == EP.A_REGISTAR_SAGE
+    assert estado_proposta_db(ctx.conn, ctx.pid) == EP.EM_PRODUCAO          # ADR-0006: o Sage só na faturação
     row = ctx.conn.execute("SELECT versao_vigente_id, versao_aprovada_id FROM proposta "
                            "WHERE id=%s", (ctx.pid,)).fetchone()
     assert row == (vid, vid)
@@ -116,14 +116,14 @@ def test_approved_with_new_article_goes_to_coding(ctx: Ctx) -> None:
     ctx.enviar(vid)
     ctx.aprovar(vid)
     assert estado_proposta_db(ctx.conn, ctx.pid) == EP.A_CODIFICAR
-    # com SKUs gerados e guardrail: aguarda validação; depois, a registar
+    # com SKUs gerados e guardrail: aguarda validação; depois, em produção
     lid = ctx.conn.execute("SELECT id FROM proposta_linha WHERE versao_id=%s", (vid,)).fetchone()
     assert lid
     ctx.conn.execute("INSERT INTO linha_sku (linha_id, sku_id) VALUES (%s, %s)",
                      (lid[0], novo_sku(ctx.conn)))
     assert estado_proposta_db(ctx.conn, ctx.pid) == EP.AGUARDA_VALIDACAO_SKU
     assert estado_proposta_db(ctx.conn, ctx.pid, FactosExternos(skus_validados=True)) \
-        == EP.A_REGISTAR_SAGE
+        == EP.EM_PRODUCAO
 
 
 def test_c02_change_request_creates_next_version_with_diff_and_no_partial_approval(
@@ -237,17 +237,16 @@ def test_concurrent_decisions_one_wins_and_the_other_gets_conflict(ctx: Ctx) -> 
 def test_cancel_requires_reason_and_blocks_production(ctx: Ctx) -> None:
     with pytest.raises(ValueError, match="motivo"):
         cancelar_proposta(ctx.conn, proposta_id=ctx.pid, motivo=" ", autor=ctx.ana)
-    # o estado em_producao só se deriva com versão aprovada
     vid = ctx.versao_com_linha()
     ctx.enviar(vid)
     ctx.aprovar(vid)
-    with pytest.raises(TransicaoInvalida):  # em produção: decisão da produção
+    with pytest.raises(TransicaoInvalida):  # produção acabada: já só falta faturar
         cancelar_proposta(ctx.conn, proposta_id=ctx.pid, motivo="x", autor=ctx.ana,
-                          externos=FactosExternos(em_producao=True))
-    assert estado_proposta_db(ctx.conn, ctx.pid) == EP.A_REGISTAR_SAGE
+                          externos=FactosExternos(producao_concluida=True))
+    assert estado_proposta_db(ctx.conn, ctx.pid) == EP.EM_PRODUCAO
     cancelar_proposta(ctx.conn, proposta_id=ctx.pid, motivo="cliente desistiu", autor=ctx.ana)
     assert estado_proposta_db(ctx.conn, ctx.pid) == EP.CANCELADA
-    assert ctx.eventos()[-1] == ("proposta_cancelada", "a_registar_sage", "cancelada")
+    assert ctx.eventos()[-1] == ("proposta_cancelada", "em_producao", "cancelada")
     with pytest.raises(Conflito):
         cancelar_proposta(ctx.conn, proposta_id=ctx.pid, motivo="outra vez", autor=ctx.ana)
     with pytest.raises(Conflito):

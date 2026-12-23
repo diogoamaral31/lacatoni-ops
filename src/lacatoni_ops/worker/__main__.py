@@ -1,7 +1,8 @@
 """`python -m lacatoni_ops.worker`: corre um ciclo a cada LACATONI_WORKER_INTERVALO_S (60 s).
 
-Não há ainda fonte de correio real (Graph) nem adaptador de email: notifica dentro da app e aplica a
-retenção. Nunca usa adaptadores falsos, para não dar como enviado o que não saiu."""
+Com LACATONI_IMAP_HOST, ingere o correio das caixas registadas pelo servidor IMAP da Lacatoni (só leitura); sem
+ele não ingere. Notifica dentro da app e aplica a retenção. Nunca usa adaptadores falsos, para não dar como
+enviado o que não saiu."""
 from __future__ import annotations
 
 import logging
@@ -12,6 +13,7 @@ import threading
 import psycopg
 
 from lacatoni_ops.comunicacao import CanalPorPreferencia
+from lacatoni_ops.ingestao import fonte_imap_do_ambiente
 from lacatoni_ops.platform.alertas import credenciais_do_ambiente
 from lacatoni_ops.platform.db import database_url
 from lacatoni_ops.platform.observabilidade import configurar_logging
@@ -33,10 +35,11 @@ def main() -> None:
         signal.signal(sinal, lambda *_: parar.set())
     armazem = armazem_do_ambiente()
     expiram = credenciais_do_ambiente(os.environ.get("LACATONI_CREDENCIAIS_EXPIRAM"))
+    fonte = fonte_imap_do_ambiente() if os.environ.get("LACATONI_IMAP_HOST") else None
     while not parar.is_set():
         try:
             with psycopg.connect(database_url(), autocommit=True, connect_timeout=5) as conn:
-                r = ciclo(conn, canal=CanalPorPreferencia(conn), armazem=armazem, expiram=expiram)
+                r = ciclo(conn, canal=CanalPorPreferencia(conn), armazem=armazem, expiram=expiram, fonte=fonte)
             if r and (r.alertas or r.enviadas or r.falhadas or r.apagadas or r.erros):
                 LOG.info("ciclo", extra={"alertas": r.alertas, "enviadas": r.enviadas, "falhadas": r.falhadas, "apagadas": r.apagadas,
                                          "erros": "; ".join(r.erros)})

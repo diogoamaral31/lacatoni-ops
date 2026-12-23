@@ -75,7 +75,7 @@ def test_c01_approval_links_version_and_evidence(c: C) -> None:
     assert r.versao_id == c.v1 and r.nova_versao_id is None
     assert c.estado(c.v1) == "aprovada"
     assert c.conn.execute("SELECT evidencia FROM proposta_versao WHERE id=%s", (c.v1,)).fetchone() == ("email do Rui",)
-    assert estado_proposta_db(c.conn, c.pid) == EstadoProposta.A_REGISTAR_SAGE
+    assert estado_proposta_db(c.conn, c.pid) == EstadoProposta.EM_PRODUCAO
 
 
 def test_c01_reply_to_old_superseded_version_is_an_exception(c: C) -> None:

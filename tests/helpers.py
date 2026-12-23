@@ -50,3 +50,18 @@ def novo_pedido_artigo(conn: psycopg.Connection) -> int:
                        " VALUES ('Camisola nova', %s, %s) RETURNING id", (pesq[0], u.id)).fetchone()
     assert row
     return int(row[0])
+
+
+def produzir(conn: psycopg.Connection, proposta_id: int) -> int:
+    """Lança a encomenda de produção da proposta aprovada e conclui tudo pela ordem dos passos: a proposta fica
+    pronta a faturar (`a_registar_sage`, ADR-0006). Devolve a encomenda."""
+    from lacatoni_ops import producao
+
+    oid = producao.lancar(conn, proposta_id)
+    assert oid, "a proposta não está em produção"
+    autor = novo_utilizador(conn, Papel.PRODUCAO)
+    for op_id, falta in conn.execute(
+            "SELECT id, necessaria - concluida FROM operacao WHERE ordem_id = %s AND concluida < necessaria"
+            " ORDER BY item_id NULLS FIRST, passo", (oid,)).fetchall():
+        producao.concluir(conn, operacao_id=int(op_id), qtd=int(falta), autor=autor)
+    return oid
