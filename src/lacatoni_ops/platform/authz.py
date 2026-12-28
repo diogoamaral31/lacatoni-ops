@@ -39,6 +39,7 @@ class Acao(StrEnum):
     REGISTAR_PRODUCAO = "registar_producao"
     PLANEAR_PRODUCAO = "planear_producao"
     REGISTAR_FATURA = "registar_fatura"   # opção A do ADR-0006: a fatura foi criada no Sage por uma pessoa
+    VER_KPIS = "ver_kpis"                 # indicadores da empresa toda (privilégio mínimo: não é do comercial)
 
 
 P = Papel
@@ -61,10 +62,13 @@ MATRIZ: dict[Acao, frozenset[Papel]] = {
     A.VER_AUDITORIA: frozenset({P.ADMINISTRACAO}),
     A.GERIR_BRIDGE: frozenset({P.ADMINISTRACAO}),
     A.GERIR_ADOCAO: frozenset({P.ADMINISTRACAO}),
-    A.VER_PRODUCAO: frozenset({P.COMERCIAL, P.DESIGN, P.PLANEAMENTO, P.ADMINISTRACAO, P.PRODUCAO}),
+    # Privilégio mínimo: a produção mostra encomendas de todos os clientes; o comercial segue as suas
+    # propostas pelo estado ("Em produção", "Pronta a faturar"), sem ver as dos colegas.
+    A.VER_PRODUCAO: frozenset({P.PLANEAMENTO, P.ADMINISTRACAO, P.PRODUCAO}),
     A.REGISTAR_PRODUCAO: frozenset({P.PRODUCAO, P.PLANEAMENTO}),
     A.PLANEAR_PRODUCAO: frozenset({P.PLANEAMENTO, P.ADMINISTRACAO}),
     A.REGISTAR_FATURA: frozenset({P.PLANEAMENTO, P.ADMINISTRACAO}),
+    A.VER_KPIS: frozenset({P.PLANEAMENTO, P.ADMINISTRACAO}),
 }
 
 # Quem vê propostas de qualquer comercial (o comercial só vê as suas).

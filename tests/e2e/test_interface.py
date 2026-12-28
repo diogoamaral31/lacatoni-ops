@@ -147,6 +147,14 @@ def test_every_menu_page_opens_without_errors(page: Page, nome: str) -> None:
         expect(page.locator("#main h1"), pagina or "").to_be_visible()
 
 
+def test_the_commercial_menu_has_only_their_own_dashboards(page: Page) -> None:
+    """Privilégio mínimo: o comercial vê o seu pipeline, não os KPIs da empresa nem a produção de todos."""
+    entrar(page, "Ana Comercial")
+    menu = [a.get_attribute("href") for a in page.locator("#nav a").all()]
+    assert "#/pipeline" in menu
+    assert "#/kpis" not in menu and "#/producao" not in menu
+
+
 def test_commercial_creates_a_proposal_and_adds_a_line(page: Page) -> None:
     entrar(page, "Ana Comercial")
     page.locator("#nova").click()

@@ -30,7 +30,7 @@ def test_the_shop_floor_over_http(api: TestClient, conn: psycopg.Connection) -> 
         pass
     rui, carina = novo_utilizador(conn, Papel.PRODUCAO), novo_utilizador(conn, Papel.PLANEAMENTO)
     val = novo_utilizador(conn, Papel.VALIDADOR_SKU)
-    [o] = api.get("/api/producao/ordens", headers=h(f.ana.id)).json()
+    [o] = api.get("/api/producao/ordens", headers=h(carina.id)).json()
     assert (o["proposta_id"], o["estado"], o["pecas"], o["embaladas"], o["prioridade"]) == (f.pid, "em_curso", 10, 0, 1)
     assert api.get("/api/producao/ordens", headers=h(val.id)).status_code == 403
     areas = {a["area"]: a for a in api.get("/api/producao/areas", headers=h(rui.id)).json()}

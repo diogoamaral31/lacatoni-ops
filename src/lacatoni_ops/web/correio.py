@@ -180,6 +180,7 @@ class Baseline(BaseModel):
 
 @router.get("/kpis/por-medir")
 def por_medir(u: User) -> list[dict[str, str]]:
+    exigir(u, Acao.VER_KPIS)
     return [{"id": i, "nome": n, "motivo": m} for i, n, m in kpi.POR_MEDIR]
 
 

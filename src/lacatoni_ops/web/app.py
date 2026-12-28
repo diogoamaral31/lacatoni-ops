@@ -737,6 +737,7 @@ def precos(conn: Conn, u: User) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------ KPIs, notificações
 @router.get("/kpis")
 def kpis(conn: Conn, u: User) -> list[dict[str, Any]]:
+    exigir(u, Acao.VER_KPIS)
     return [{"id": linha.id, "nome": linha.nome, "versao_query": linha.versao_query, "n": linha.medida.n,
              "p50": linha.medida.p50, "p90": linha.medida.p90, "extra": linha.medida.extra,
              "baseline": linha.baseline, "meta": linha.meta, "janela_dias": linha.janela_dias,

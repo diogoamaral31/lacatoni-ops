@@ -314,7 +314,7 @@ def test_csv_import_respects_revision_owner_and_mould(api: TestClient, conn: psy
 
 # ------------------------------------------------------------------ PE-118 e alertas
 def test_panel_has_association_and_cost_indicators(api: TestClient, conn: psycopg.Connection) -> None:
-    ana = novo_utilizador(conn, Papel.COMERCIAL)
+    ana = novo_utilizador(conn, Papel.PLANEAMENTO)
     conn.execute("INSERT INTO llm_uso (finalidade, mensagem_ref, modelo, tokens_entrada, tokens_saida, custo_eur)"
                  " VALUES ('producao', '<a>', 'm', 1, 1, 0.02), ('producao', '<b>', 'm', 1, 1, 0.04),"
                  " ('avaliacao', '<c>', 'm', 1, 1, 9)")
@@ -335,7 +335,7 @@ def test_only_admin_sets_a_baseline(api: TestClient, conn: psycopg.Connection) -
     assert api.post("/api/kpis/XX/baseline", headers=h(admin), json=corpo).status_code == 422
     sem = {"valor": None, "nota": "não há registos"}
     assert api.post("/api/kpis/KN2/baseline", headers=h(admin), json=sem).status_code == 201
-    ks = {k["id"]: k for k in api.get("/api/kpis", headers=h(ana)).json()}
+    ks = {k["id"]: k for k in api.get("/api/kpis", headers=h(admin)).json()}
     assert ks["KN7"]["baseline"] == 12.5 and ks["KN2"]["baseline_definida"] and ks["KN2"]["baseline"] is None
 
 
