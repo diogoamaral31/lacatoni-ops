@@ -28,16 +28,71 @@ async function api(path, opts = {}) {
   }
   return j;
 }
-function toast(msg, err) {
-  const t = $("#toast"); t.textContent = msg; t.className = err ? "err" : ""; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, err ? 6000 : 2600);
+function toast(msg, err) {      // #toast é uma região viva (role=status): o leitor de ecrã anuncia o texto
+  const t = $("#toast"); t.textContent = msg; t.className = err ? "err" : "";
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.textContent = ""; }, err ? 6000 : 2600);
 }
 async function agir(fn, ok) {
   try { const r = await fn(); if (ok) toast(ok); return r; }
   catch (e) { toast(e.message, true); if (e.status === 409 && /alterada entretanto/.test(e.message) && PID) { fechar(); proposta(PID); } throw e; }
 }
-function modal(html, onReady) { $("#dialog").innerHTML = html; $("#modal").hidden = false; if (onReady) onReady($("#dialog")); }
-const fechar = () => { $("#modal").hidden = true; };
+// PE-610: o modal é um diálogo (role=dialog no index.html). Prende o foco, fecha com Esc e devolve o foco a quem o abriu.
+const FOCAVEIS = 'a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const focaveis = r => $$(FOCAVEIS, r).filter(x => !x.closest("[hidden]"));
+let ABRIU = null;
+function modal(html, onReady) {
+  const d = $("#dialog");
+  if ($("#modal").hidden) ABRIU = document.activeElement;
+  d.innerHTML = html;
+  const titulo = $("h2", d);
+  if (titulo) { titulo.id = "dialog-titulo"; d.setAttribute("aria-labelledby", "dialog-titulo"); } else d.removeAttribute("aria-labelledby");
+  $("#modal").hidden = false;
+  if (onReady) onReady(d);
+  if (!d.contains(document.activeElement)) (focaveis(d)[0] || d).focus();
+}
+const fechar = () => {
+  if ($("#modal").hidden) return;
+  $("#modal").hidden = true;
+  const a = ABRIU; ABRIU = null;
+  if (a && document.contains(a)) a.focus();
+};
+document.addEventListener("keydown", e => {
+  if ($("#modal").hidden) return;
+  if (e.key === "Escape") { e.preventDefault(); fechar(); return; }
+  if (e.key !== "Tab") return;
+  const f = focaveis($("#dialog")), i = f.indexOf(document.activeElement);
+  if (!f.length) { e.preventDefault(); return; }
+  if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+  else if (!e.shiftKey && (i === -1 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
+});
+// PE-610: as linhas clicáveis têm uma ligação (teclado e leitor de ecrã); o clique no resto da linha leva ao mesmo sítio
+const linhasLigacao = base => $$("tr.link").forEach(r => { r.onclick = e => { if (!e.target.closest("a, button, input, select")) location.hash = base + r.dataset.id; }; });
+// PE-610: separadores (.tabs > .tab) como tablist: setas, Home e End mudam de separador; o foco segue-o, mesmo
+// quando a página é desenhada de novo. `ativar(tab)` faz o resto.
+let FOCO_TAB = false;
+function separadores(raiz, ativar) {
+  $$(".tabs", raiz).forEach(lista => {
+    const ts = $$(".tab", lista);
+    lista.setAttribute("role", "tablist");
+    const escolher = t => {
+      ts.forEach(x => { const on = x === t; x.classList.toggle("on", on); x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; });
+      ativar(t);
+    };
+    ts.forEach(t => {
+      const on = t.classList.contains("on");
+      t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1;
+      t.onclick = () => escolher(t);
+      t.onkeydown = e => {
+        const i = ts.indexOf(t), n = ts.length;
+        const j = {ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1}[e.key];
+        if (j !== undefined) { e.preventDefault(); FOCO_TAB = true; ts[j].focus(); escolher(ts[j]); }
+        else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); escolher(t); }
+      };
+    });
+    if (ts.length && !ts.some(t => t.tabIndex === 0)) ts[0].tabIndex = 0;
+    if (FOCO_TAB) { const on = ts.find(t => t.classList.contains("on")); if (on && document.activeElement !== on) { on.focus(); FOCO_TAB = false; } }
+  });
+}
 $("#modal").addEventListener("mousedown", e => { if (e.target.id === "modal") fechar(); });
 $("#modal").addEventListener("click", e => { if (e.target.closest("[data-fechar]")) fechar(); });   // sem onclick no HTML: a política de segurança (CSP) recusa-o
 const pode = a => ME.pode.includes(a), papel = p => ME.papeis.includes(p);
@@ -46,7 +101,10 @@ const optCat = (k, vazio) => (vazio ? '<option value="">—</option>' : "") + CA
 // ------------------------------------------------------------ sessão
 // PE-008 / ADR-0005: login próprio; a administração confirma com a app autenticadora.
 const erroLogin = e => { $("#erro-login").textContent = e.message; };
-function ecraLogin(html) { $("#login").hidden = false; $("#shell").hidden = true; $("#login").innerHTML = `<h1>Lacatoni · Pré-encomenda</h1>${html}`; }
+function ecraLogin(html) {
+  $("#login").hidden = false; $("#shell").hidden = true;
+  $("#login").innerHTML = `<header class="marca">${$(".brand .logo").outerHTML}<h1>Pré-encomenda</h1></header>${html}`;
+}
 async function entrar() {
   const convite = location.hash.match(/^#\/definir\/([\w-]+)$/);
   if (convite) return definirSenha(convite[1]);
@@ -121,7 +179,7 @@ function definirSenha(token) {
 async function arrancar() {
   $("#login").hidden = true; $("#shell").hidden = false;
   CAT = await api("/catalogos");
-  const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/triagem", "Triagem", () => pode("editar_proposta")], ["#/sugestoes", "Sugestões", () => ME.sugestoes], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
+  const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/triagem", "Triagem", () => pode("editar_proposta")], ["#/pedidos", "Pedidos", () => pode("ver_pedidos") && ME.pedidos], ["#/sugestoes", "Sugestões", () => ME.sugestoes], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
     ["#/design", "Design", () => pode("gerir_tarefa_design") || pode("editar_proposta")], ["#/skus", "SKUs a validar", () => pode("validar_sku")], ["#/producao", "Produção", () => pode("ver_producao")],
     ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/clientes", "Clientes", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/sage", "Sage", () => pode("gerir_bridge")], ["#/utilizadores", "Utilizadores", () => pode("gerir_utilizadores")], ["#/arranque", "Arranque", () => pode("gerir_adocao")], ["#/kpis", "KPIs", () => pode("ver_kpis")], ["#/notificacoes", "Notificações", () => true], ["#/ajuda", "Ajuda", () => true]];
   $("#nav").innerHTML = nav.filter(n => n[2]()).map(n => `<a href="${n[0]}" data-h="${n[0]}">${n[1]}</a>`).join("");
@@ -138,6 +196,7 @@ const rotas = [[/^#\/propostas\/(\d+)$/, p => proposta(+p[1])], [/^#\/propostas$
   [/^#\/notificacoes$/, () => notificacoes()], [/^#\/pipeline$/, () => pipeline()], [/^#\/catalogos$/, () => catalogosAdmin()],
   [/^#\/clientes$/, () => clientesPrefixos()], [/^#\/alertas$/, () => alertasPagina()], [/^#\/utilizadores$/, () => utilizadores()], [/^#\/triagem$/, () => triagem()],
   [/^#\/sugestoes$/, () => sugestoes()], [/^#\/sugestoes\/(\d+)$/, p => sugestao(+p[1])],
+  [/^#\/pedidos$/, () => pedidos()], [/^#\/pedidos\/(\d+)$/, p => pedido(+p[1])],
   [/^#\/sage$/, () => sagePagina()], [/^#\/arranque$/, () => arranque()], [/^#\/ajuda$/, () => ajuda()], [/^#\/producao$/, () => producaoPagina()], [/^#\/producao\/(\d+)$/, p => ordemProducao(+p[1])]];
 let ROTA = 0, MOSTRADA = 0;
 async function rota() {
@@ -166,9 +225,9 @@ async function listaPropostas() {
     <div class="card"><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Pesquisar nº ou cliente…" value="${esc(FILTRO.q)}" style="max-width:260px">
     <select id="fe" style="max-width:220px"><option value="">Todos os estados</option>${Object.entries(ESTADOS).map(([k, v]) => `<option value="${k}" ${FILTRO.estado === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></div>
     ${ps.length ? `<table><tr><th>Proposta</th><th>Cliente</th><th>Estado</th><th>Versão</th><th class="num">Total</th><th>Comercial</th><th>Criada</th></tr>
-    ${ps.map(p => `<tr class="link" data-id="${p.id}"><td class="mono">${esc(p.numero)}</td><td>${esc(p.cliente)}</td><td>${pill(p.estado)}</td><td>v${p.versao ?? "—"}</td><td class="num">${eur(p.total)}</td><td>${esc(p.comercial)}</td><td class="mut">${dt(p.criada_em)}</td></tr>`).join("")}</table>`
+    ${ps.map(p => `<tr class="link" data-id="${p.id}"><td class="mono"><a href="#/propostas/${p.id}">${esc(p.numero)}</a></td><td>${esc(p.cliente)}</td><td>${pill(p.estado)}</td><td>v${p.versao ?? "—"}</td><td class="num">${eur(p.total)}</td><td>${esc(p.comercial)}</td><td class="mut">${dt(p.criada_em)}</td></tr>`).join("")}</table>`
       : '<div class="empty">Nenhuma proposta.</div>'}${ps.length >= 300 ? '<p class="small mut">Só aparecem as 300 mais recentes. Pesquisa ou filtra para veres as outras.</p>' : ""}</div>`;
-  $$("tr.link").forEach(r => r.onclick = () => { location.hash = "#/propostas/" + r.dataset.id; });
+  linhasLigacao("#/propostas/");
   $("#q").onchange = e => { FILTRO.q = e.target.value; listaPropostas(); };
   $("#fe").onchange = e => { FILTRO.estado = e.target.value; listaPropostas(); };
   if ($("#nova")) $("#nova").onclick = novaProposta;
@@ -203,7 +262,7 @@ function designHtml(d, edita) {
   const pendentes = edita ? d.linhas.filter(l => l.pedido_artigo_id && !d.tarefas.some(t => t.pedido_artigo_id === l.pedido_artigo_id)) : [];
   if (!d.tarefas.length && !pendentes.length) return "";
   const ts = d.tarefas.map(t => `<div style="margin-bottom:10px"><b>${esc(t.artigo)}</b> ${pill(t.estado, TAREFA)}
-    <div class="small mut">${esc(t.briefing)}</div>${t.maquetes.map(m => `<a class="small dl" href="#" data-h="${m.hash}" data-n="${esc(m.nome)}">maquete ${m.n}: ${esc(m.nome)}</a>`).join(" · ")}
+    <div class="small mut briefing">${esc(t.briefing)}</div>${t.maquetes.map(m => `<a class="small dl" href="#" data-h="${m.hash}" data-n="${esc(m.nome)}">maquete ${m.n}: ${esc(m.nome)}</a>`).join(" · ")}
     ${d.e_dono && !d.cancelada ? `<div class="row" style="margin-top:4px">${t.estado === "entregue" ? `<button class="btn s" data-alt="${t.id}">Pedir alteração</button>` : ""}
     ${edita && d.linhas.some(l => l.pedido_artigo_id === t.pedido_artigo_id) ? `<button class="btn s" data-troca="${t.id}">Trocar artigo</button>` : ""}
     <button class="btn s d" data-cancela="${t.id}">Cancelar pedido</button></div>` : ""}</div>`).join("");
@@ -233,6 +292,25 @@ function corrigirDialog(id, vid, l) {
   });
 }
 
+// PE-612: o que vem a seguir, por extenso (o botão certo está nas ações, à direita)
+function proximoPasso(d, ultima) {
+  if (d.cancelada) return "";
+  const dono = d.e_dono, faltam = d.tarefas.filter(t => t.estado === "pedida").length;
+  const design = faltam ? `a Design entregar ${faltam === 1 ? "a maquete que falta" : `as ${faltam} maquetes que faltam`}.${dono ? " Avisamos-te quando chegar a última." : ""}`
+    : dono ? "pedir à Design as maquetes dos artigos novos (cartão Design, em baixo)." : "o comercial pedir as maquetes dos artigos novos.";
+  const texto = {
+    em_preparacao: ultima && ultima.estado === "rascunho" ? (dono ? "rever as linhas e enviar ao cliente (Enviar ao cliente)." : "o comercial enviar a proposta ao cliente.") : "",
+    aguarda_design: design,
+    aguarda_cliente: dono ? "registar a resposta do cliente quando chegar (Registar resposta do cliente)." : "a resposta do cliente.",
+    a_codificar: dono ? "gerar os SKUs (Gerar SKUs)." : "o comercial gerar os SKUs.",
+    aguarda_validacao_sku: "o validador confirmar os SKUs.",
+    em_producao: "a produção terminar a encomenda.",
+    a_registar_sage: pode("registar_fatura") ? "registar a fatura do Sage (Registar fatura)." : "registar a fatura no Sage.",
+    erro_sage: "resolver o erro no Sage (ver o aviso em baixo).",
+  }[d.estado];
+  return texto ? `<div class="banner" role="note"><b>Próximo passo:</b> ${texto}</div>` : "";
+}
+
 async function proposta(id, versao) {
   clearInterval(POLL);
   const d = await api(`/propostas/${id}` + (versao ? `?versao=${versao}` : ""));
@@ -252,7 +330,8 @@ async function proposta(id, versao) {
   const corrigir = d.e_dono && !d.cancelada && d.estado === "a_codificar" && v && v.id === ultima.id ? artigosACorrigir(d) : [];
   $("#main").innerHTML = `<a href="#/propostas" class="small mut">← Propostas</a>
     <div class="top"><div><h1><span class="mono">${esc(d.numero)}</span> ${pill(d.estado)}</h1><p class="sub">${esc(d.cliente)}${d.e_dono ? " · a tua proposta" : ""}</p>
-    <div class="steps">${ORDEM.map((e, i) => `<span class="${d.estado === e ? "on" : i < idx ? "done" : ""}">${ESTADOS[e][0]}</span>`).join("")}</div></div><div class="row">${acoes.join("")}</div></div>
+    <ol class="steps" aria-label="Fases da proposta">${ORDEM.map((e, i) => `<li class="${d.estado === e ? "on" : i < idx ? "done" : ""}"${d.estado === e ? ' aria-current="step"' : ""}>${i < idx ? '<span aria-hidden="true">✓ </span>' : ""}${ESTADOS[e][0]}</li>`).join("")}</ol></div><div class="row">${acoes.join("")}</div></div>
+    ${proximoPasso(d, ultima)}
     ${d.sage_bloqueio ? `<div class="banner"><b>Ainda não seguiu para o Sage:</b> ${esc(d.sage_bloqueio)}</div>` : ""}
     <div class="tabs">${d.versoes.map(x => `<span class="tab ${x.id === d.versao ? "on" : ""}" data-v="${x.id}">v${x.n} · ${VERSAO[x.estado][0]}</span>`).join("")}</div>
     <div class="grid2"><div>
@@ -269,7 +348,7 @@ async function proposta(id, versao) {
       <div id="sugestoes-da-proposta"></div>
       <div class="card"><h2>Histórico</h2><ul class="tl">${d.eventos.map(e => `<li><b>${esc(e.tipo.replaceAll("_", " "))}</b><div class="small mut">${dt(e.quando)}${e.para ? " → " + esc(e.para) : ""}</div></li>`).join("")}</ul></div>
     </div></div>`;
-  $$(".tab").forEach(t => { t.onclick = () => proposta(id, +t.dataset.v); });
+  separadores($("#main"), t => proposta(id, +t.dataset.v));
   if (ME.sugestoes && d.e_dono) cartaoSugestoes(id);
   const on = (s, fn) => { if ($(s)) $(s).onclick = fn; };
   on("#a-enviar", () => envioDialog(id, ultima.id));
@@ -369,7 +448,7 @@ function grelhaDialog(pid, vid) {
     <div class="row" style="margin:8px 0"><button class="btn s" id="mais">+ cor</button><div class="f" style="margin:0"><input id="pr" inputmode="decimal" placeholder="Preço unit. (vazio = tabela)"></div></div>
     <div class="row"><button class="btn p" id="ok">Adicionar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     let modo = "e";
-    $$(".tab", m).forEach(t => { t.onclick = () => { modo = t.dataset.m; $$(".tab", m).forEach(x => x.classList.toggle("on", x === t)); $("#mx", m).hidden = modo !== "e"; $("#mn", m).hidden = modo !== "n"; }; });
+    separadores(m, t => { modo = t.dataset.m; $("#mx", m).hidden = modo !== "e"; $("#mn", m).hidden = modo !== "n"; });
     $("#mais", m).onclick = () => $("#gr", m).insertAdjacentHTML("beforeend", linhaCor());
     $("#ok", m).onclick = () => agir(async () => {
       const cores = [...$$("#gr tr", m)].slice(1).map(tr => ({cor: $(".cg", tr).value.trim(), q: Object.fromEntries([...$$(".qg", tr)].map(i => [i.dataset.t, +i.value || 0]))}))
@@ -394,7 +473,7 @@ function linhaDialog(pid, vid) {
     <div class="f"><label>Personalizações (NOME:Rui, NUMC:7 — separadas por vírgula)</label><input id="pers"></div>
     <div class="row"><button class="btn p" id="ok">Adicionar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     let modo = "e";
-    $$(".tab", m).forEach(t => { t.onclick = () => { modo = t.dataset.m; $$(".tab", m).forEach(x => x.classList.toggle("on", x === t)); $("#mx", m).hidden = modo !== "e"; $("#mn", m).hidden = modo !== "n"; }; });
+    separadores(m, t => { modo = t.dataset.m; $("#mx", m).hidden = modo !== "e"; $("#mn", m).hidden = modo !== "n"; });
     $("#ok", m).onclick = () => agir(async () => {
       const pers = $("#pers", m).value.split(",").map(s => s.trim()).filter(Boolean).map(s => { const [codigo, ...r] = s.split(":"); return {codigo: codigo.trim().toUpperCase(), valor: r.join(":").trim()}; });
       const body = {cor: $("#cor", m).value, tamanho: $("#tam", m).value, qtd: +$("#qtd", m).value, personalizacoes: pers, revisao: REV};
@@ -434,12 +513,32 @@ function pedidoDialog(r) {
 }
 
 // ------------------------------------------------------------ design
+// PE-612: o prazo diz "Atrasado" em texto (não só pela cor); a última maquete aparece em miniatura
+const prazoHtml = t => t.prazo ? `<span class="nowrap">${new Date(t.prazo).toLocaleDateString("pt-PT")}</span>${t.atrasada ? ' <span class="pill bad">Atrasado</span>' : ""}` : '<span class="mut">—</span>';
+function miniaturaHtml(t) {
+  const m = t.maquetes[t.maquetes.length - 1];
+  if (!m) return "";
+  if (/\.pdf$/i.test(m.nome)) return `<a href="#" class="dl small" data-h="${m.hash}" data-n="${esc(m.nome)}">PDF: ${esc(m.nome)}</a>`;
+  return `<a href="#" class="dl mini" data-h="${m.hash}" data-n="${esc(m.nome)}" title="Descarregar ${esc(m.nome)}"><img alt="Maquete ${m.n} de ${esc(t.artigo)}" data-mini="${m.hash}"></a>`;
+}
+async function miniaturas() {      // pelo endpoint de download, com a mesma autenticação; data: passa na CSP
+  for (const img of $$("img[data-mini]")) {
+    try {
+      const r = await fetch("/api/ficheiros/" + img.dataset.mini, {headers: {"X-Utilizador": ME.id}});
+      if (!r.ok || !(r.headers.get("content-type") || "").startsWith("image/")) continue;
+      const blob = await r.blob();
+      img.src = await new Promise((ok, falha) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = falha; f.readAsDataURL(blob); });
+    } catch { /* sem miniatura: fica o texto alternativo */ }
+  }
+}
 async function design() {
   const ts = await api("/design/tarefas"), eDesign = pode("gerir_tarefa_design");
   $("#main").innerHTML = `<h1>Design</h1><p class="sub">Tarefas de maquete. ${eDesign ? "Entrega a maquete; o comercial pode pedir alterações." : "As maquetes dos teus artigos novos."}</p>
-    <div class="card">${ts.length ? `<table><tr><th>Proposta</th><th>Artigo</th><th>Briefing</th><th>Estado</th><th></th></tr>${ts.map(t => `<tr><td><a href="#/propostas/${t.proposta_id}" class="mono">${esc(t.numero)}</a></td><td>${esc(t.artigo)}</td>
-      <td class="small">${esc(t.briefing)}</td><td>${pill(t.estado, TAREFA)}</td>
+    <div class="card">${ts.length ? `<table><tr><th>Proposta</th><th>Artigo</th><th>Briefing</th><th>Prazo</th><th>Maquete</th><th>Estado</th><th></th></tr>${ts.map(t => `<tr><td><a href="#/propostas/${t.proposta_id}" class="mono">${esc(t.numero)}</a></td><td>${esc(t.artigo)}</td>
+      <td class="small briefing">${esc(t.briefing)}</td><td>${prazoHtml(t)}</td><td>${miniaturaHtml(t)}</td><td>${pill(t.estado, TAREFA)}</td>
       <td>${eDesign && t.estado === "pedida" ? `<button class="btn s" data-e="${t.id}">Entregar maquete</button>` : ""}</td></tr>`).join("")}</table>` : '<div class="empty">Sem tarefas.</div>'}</div>`;
+  $$(".dl").forEach(a => { a.onclick = e => { e.preventDefault(); descarregar(a.dataset.h, a.dataset.n); }; });
+  miniaturas();
   $$("[data-e]").forEach(b => { b.onclick = () => modal('<h2>Entregar maquete</h2><div class="f"><label>Ficheiro (PNG, JPEG ou PDF)</label><input type="file" id="fi" accept="image/png,image/jpeg,application/pdf"></div><div class="row"><button class="btn p" id="ok">Entregar</button><button class="btn" data-fechar>Cancelar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => {
       const f = $("#fi", m).files[0]; if (!f) throw new Error("Escolhe um ficheiro");
@@ -523,7 +622,7 @@ async function catalogosAdmin() {
     <div class="card"><table><tr><th>Código</th><th>Nome</th>${CATSEL === "tamanho" ? '<th class="num">Ordem</th>' : ""}${CATSEL === "malha" ? "<th>Processo</th>" : ""}<th></th></tr>
     ${vs.map(v => `<tr style="${v.ativo ? "" : "opacity:.5"}"><td class="mono">${esc(v.codigo)}</td><td>${esc(v.nome)}</td>${CATSEL === "tamanho" ? `<td class="num">${v.ordem}</td>` : ""}${CATSEL === "malha" ? `<td>${esc(v.processo_padrao)}</td>` : ""}
       <td class="num nowrap"><button class="btn s" data-ed="${esc(v.codigo)}">Editar</button> ${CATSEL === "molde" ? `<button class="btn s" data-tm="${esc(v.codigo)}">Tamanhos</button> ` : ""}<button class="btn s ${v.ativo ? "d" : ""}" data-at="${esc(v.codigo)}" data-v="${v.ativo ? 0 : 1}">${v.ativo ? "Desativar" : "Reativar"}</button></td></tr>`).join("")}</table></div>`;
-  $$(".tab").forEach(t => { t.onclick = () => { CATSEL = t.dataset.c; catalogosAdmin(); }; });
+  separadores($("#main"), t => { CATSEL = t.dataset.c; catalogosAdmin(); });
   $$("[data-tm]").forEach(b => { b.onclick = () => agir(() => tamanhosDialog(b.dataset.tm)); });
   $$("[data-at]").forEach(b => { b.onclick = () => agir(async () => { await api(`/manutencao/catalogos/${CATSEL}/${b.dataset.at}/ativo`, {method: "POST", body: {ativo: b.dataset.v === "1"}}); catalogosAdmin(); }, "Atualizado"); });
   const form = (v) => `<div class="row"><div class="f"><label>Código</label><input id="cd" class="mono" ${v ? "disabled" : ""} value="${v ? esc(v.codigo) : ""}" maxlength="${CATSEL === "molde" ? 3 : 2}"></div>

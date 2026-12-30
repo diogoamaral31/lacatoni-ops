@@ -108,6 +108,9 @@ def problemas_de_configuracao(env: Mapping[str, str] | None = None) -> list[str]
         obter_segredo("LACATONI_2FA_SECRET", env=e)      # de onde derivam os segredos da app autenticadora
     except SegredoEmFalta as exc:
         out.append(str(exc))
+    if e.get("LACATONI_IMAP_HOST") and not e.get("LACATONI_AUTHSERV_ID"):
+        out.append("LACATONI_IMAP_HOST sem LACATONI_AUTHSERV_ID: sem ele, um Authentication-Results forjado pelo"
+                   " remetente passaria por bom (PE-602)")
     if e.get("LACATONI_SAGE_VERIFICADO") == "1":
         out.append("LACATONI_SAGE_VERIFICADO=1 assume o Sage verificado: só serve em desenvolvimento")
     return out

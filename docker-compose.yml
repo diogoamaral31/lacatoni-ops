@@ -68,3 +68,19 @@ services:
       PIP_ROOT_USER_ACTION: ignore
       PYTHONDONTWRITEBYTECODE: "1"
     command: sh -c "pip install -q -e . && python -m lacatoni_ops.worker"
+  agente:                              # ADR-0007: só caixas sintéticas; `docker compose up -d agente`
+    image: python:3.11-slim
+    working_dir: /app
+    volumes: [".:/app"]
+    depends_on:
+      db: {condition: service_healthy}
+    profiles: [agente]
+    environment:
+      LACATONI_DATABASE_URL: postgresql://lacatoni:lacatoni_dev@db:5432/lacatoni_app
+      LACATONI_ENV: dev
+      LACATONI_AGENTE_LLM: ${LACATONI_AGENTE_LLM:-simulado}   # simulado (sem quota) ou gemini (plano gratuito)
+      LACATONI_LLM_API_KEY: ${LACATONI_LLM_API_KEY:-}
+      LACATONI_LLM_MODELO: ${LACATONI_LLM_MODELO:-}
+      PIP_ROOT_USER_ACTION: ignore
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: sh -c "pip install -q -e . && python -m lacatoni_ops.agente"

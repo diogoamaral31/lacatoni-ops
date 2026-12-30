@@ -11,6 +11,7 @@ import pytest
 
 from lacatoni_ops.catalogo import adicionar_valor, definir_tamanhos_do_molde, tamanhos_do_molde
 from lacatoni_ops.comercial import (
+    adicionar_contacto,
     adicionar_linha,
     criar_proposta,
     criar_versao,
@@ -115,6 +116,9 @@ def test_size_must_exist_in_the_mould_when_the_mould_is_configured(conn: psycopg
 
 def test_obsolete_suggestion_is_recalculated_against_the_new_version(conn: psycopg.Connection, tmp_path: Path) -> None:
     ana, pid, vid = preparar(conn)
+    cliente = conn.execute("SELECT cliente_id FROM proposta WHERE id = %s", (pid,)).fetchone()
+    assert cliente is not None      # a resposta vem de um contacto: só assim entra sozinha na proposta (PE-602)
+    adicionar_contacto(conn, cliente_id=cliente[0], nome="Carla", email="carla@clube.pt")
     armazem = ArmazemLocal(tmp_path, antivirus=SemAntivirus(), segredo=b"s" * 32)
     caixa = adicionar_caixa(conn, endereco="c@lacatoni.pt", tipo="PARTILHADA")
     fonte = FonteFalsa()

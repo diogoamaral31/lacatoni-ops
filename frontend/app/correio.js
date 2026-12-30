@@ -12,6 +12,10 @@ async function paraBase64(ficheiro) {
 const TRIAGEM = {por_triar: "Por triar", filtrada: "Filtradas", descartada: "Descartadas", associada: "Associadas"};
 let TRI = "por_triar";
 
+// PE-612: o que o agente leu neste email, e a ligação ao pedido (só aparece a quem o pode abrir)
+const CLASSE_AGENTE = {pedido: ["Agente: encomenda", ""], nao_pedido: ["Agente: não é encomenda", "mut"], incerto: ["Agente: na dúvida", "warn"]};
+const agenteHtml = p => `<div class="small row" style="margin:4px 0">${p.classe ? pill(p.classe, CLASSE_AGENTE) : '<span class="pill mut">Agente: a ler</span>'}
+  <a href="#/pedidos/${p.id}">Abrir o pedido do agente</a></div>`;
 async function triagem() {
   const [itens, clientes, propostas] = await Promise.all([api("/triagem?estado=" + TRI), api("/clientes"), api("/propostas")]);
   const meus = propostas.filter(p => p.comercial === ME.nome);
@@ -37,11 +41,12 @@ async function triagem() {
     <div class="tabs">${Object.entries(TRIAGEM).map(([k, n]) => `<span class="tab ${k === TRI ? "on" : ""}" data-t="${k}">${n}</span>`).join("")}</div>
     ${itens.length ? itens.map(i => `<div class="card"><div class="top" style="margin:0 0 6px"><div><h2 style="margin:0">${esc(i.assunto || "(sem assunto)")}</h2>
       <div class="small mut">${esc(i.remetente || "remetente ilegível")} · ${dt(i.recebida_em)}</div></div></div>
+      ${i.pedido ? agenteHtml(i.pedido) : ""}
       ${i.aviso ? `<div class="card warnbox small">${esc(i.aviso)}</div>` : ""}${i.filtro ? `<div class="small mut">Filtro: ${esc(i.filtro)}</div>` : ""}
       <details><summary class="small">Ver a mensagem</summary><div style="white-space:pre-wrap;margin:8px 0">${esc(i.corpo)}</div></details>
       ${i.anexos.length ? `<div class="small mut">Anexos: ${i.anexos.map(a => esc(a.nome) + (a.aviso ? ` (${esc(a.aviso)})` : "")).join(", ")}</div>` : ""}
       <div style="margin-top:10px">${acoes(i)}</div></div>`).join("") : '<div class="card empty">Nada aqui.</div>'}`;
-  $$(".tab").forEach(t => { t.onclick = () => { TRI = t.dataset.t; triagem(); }; });
+  separadores($("#main"), t => { TRI = t.dataset.t; triagem(); });
   const em = (sel, fn) => $$(sel).forEach(b => { b.onclick = () => fn(b); });
   em("[data-as]", b => agir(async () => {
     const pid = +$(`[data-sp="${b.dataset.as}"]`).value;

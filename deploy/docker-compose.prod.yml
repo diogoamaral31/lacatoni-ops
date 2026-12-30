@@ -24,6 +24,7 @@ services:
       # correio próprio da Lacatoni (PE-003); sem servidores definidos não lê nem envia
       LACATONI_IMAP_HOST: ${LACATONI_IMAP_HOST:-}
       LACATONI_IMAP_PORTA: ${LACATONI_IMAP_PORTA:-993}
+      LACATONI_AUTHSERV_ID: ${LACATONI_AUTHSERV_ID:-}   # quem assina o Authentication-Results; obrigatório com IMAP
       LACATONI_SMTP_HOST: ${LACATONI_SMTP_HOST:-}
       LACATONI_SMTP_PORTA: ${LACATONI_SMTP_PORTA:-587}
       LACATONI_EMAIL_REMETENTE: ${LACATONI_EMAIL_REMETENTE:-}
@@ -52,6 +53,7 @@ services:
       # correio próprio da Lacatoni (PE-003); sem servidores definidos não lê nem envia
       LACATONI_IMAP_HOST: ${LACATONI_IMAP_HOST:-}
       LACATONI_IMAP_PORTA: ${LACATONI_IMAP_PORTA:-993}
+      LACATONI_AUTHSERV_ID: ${LACATONI_AUTHSERV_ID:-}   # quem assina o Authentication-Results; obrigatório com IMAP
       LACATONI_SMTP_HOST: ${LACATONI_SMTP_HOST:-}
       LACATONI_SMTP_PORTA: ${LACATONI_SMTP_PORTA:-587}
       LACATONI_EMAIL_REMETENTE: ${LACATONI_EMAIL_REMETENTE:-}

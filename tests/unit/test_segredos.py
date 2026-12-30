@@ -122,3 +122,10 @@ def test_production_needs_the_key_of_the_second_factor() -> None:
     sem = {k: v for k, v in PROD.items() if k != "LACATONI_2FA_SECRET"}
     assert any("LACATONI_2FA_SECRET" in p for p in problemas_de_configuracao(sem))
     assert any("LACATONI_2FA_SECRET" in p for p in problemas_de_configuracao({**PROD, "LACATONI_2FA_SECRET": "curto"}))
+
+
+def test_reading_real_mail_in_production_needs_the_authserv_id() -> None:
+    """PE-602: sem o `authserv_id`, um cabeçalho Authentication-Results forjado pelo remetente passaria por bom."""
+    imap = {**PROD, "LACATONI_IMAP_HOST": "imap.lacatoni.pt"}
+    assert any("LACATONI_AUTHSERV_ID" in p for p in problemas_de_configuracao(imap))
+    assert problemas_de_configuracao({**imap, "LACATONI_AUTHSERV_ID": "mx.lacatoni.pt"}) == []

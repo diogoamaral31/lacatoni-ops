@@ -30,11 +30,11 @@ class ResultadoIngestao:
 
 
 def adicionar_caixa(conn: psycopg.Connection, *, endereco: str, tipo: str, dono_id: int | None = None,
-                    pastas: Sequence[str] = PASTAS) -> int:
-    """Acrescentar uma caixa é só configuração."""
+                    pastas: Sequence[str] = PASTAS, sintetica: bool = False) -> int:
+    """Acrescentar uma caixa é só configuração. `sintetica`: uma caixa de teste, só com emails inventados (PE-602)."""
     with conn.transaction():
-        row = conn.execute("INSERT INTO caixa_email (endereco, tipo, dono_id) VALUES (%s, %s, %s) RETURNING id",
-                           (endereco.strip().lower(), tipo, dono_id)).fetchone()
+        row = conn.execute("INSERT INTO caixa_email (endereco, tipo, dono_id, sintetica) VALUES (%s, %s, %s, %s)"
+                           " RETURNING id", (endereco.strip().lower(), tipo, dono_id, sintetica)).fetchone()
         if row is None:
             raise RuntimeError("sem resultado")
         for pasta in pastas:

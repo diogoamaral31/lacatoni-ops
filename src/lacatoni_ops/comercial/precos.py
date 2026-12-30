@@ -190,13 +190,16 @@ def _dados_linha(conn: psycopg.Connection, linha_id: int) -> tuple[int, int, int
 
 
 def aplicar_preco_de_tabela(conn: psycopg.Connection, *, linha_id: int, autor: Utilizador,
-                            em: date) -> PrecoSugerido | None:
-    """Preenche o preço da linha com o da tabela (sem edição manual). None = sem preço de tabela."""
+                            em: date, qtd_escalao: int | None = None) -> PrecoSugerido | None:
+    """Preenche o preço da linha com o da tabela (sem edição manual). None = sem preço de tabela.
+    `qtd_escalao`: a quantidade que escolhe o escalão (por omissão, a da linha). O agente usa a do artigo todo, a mesma
+    que o comercial viu no rascunho."""
     exigir(autor, Acao.EDITAR_PROPOSTA)
     with conn.transaction():
         pid, dono, qtd, pai, familia, _ = _dados_linha(conn, linha_id)
         exigir_dono(autor, dono)
-        sugerido = preco_para(conn, artigo_pai=pai, familia=familia, qtd=qtd, em=em)
+        sugerido = preco_para(conn, artigo_pai=pai, familia=familia, qtd=qtd if qtd_escalao is None else qtd_escalao,
+                              em=em)
         if sugerido is None:
             return None
         conn.execute(

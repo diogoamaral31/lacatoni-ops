@@ -110,8 +110,11 @@ caixa de onde a app envia e as que lê, e uma senha **só para a app** em cada c
    `LACATONI_URL_PUBLICA` (o endereço https da app, para os links nos emails). O compose de produção passa-as à app e
    ao worker. A senha vai no ficheiro `email_senha` da pasta de segredos, que tem de existir mesmo vazio (ou uma por
    caixa: `LACATONI_EMAIL_SENHA_<CAIXA>_FILE`, a acrescentar ao compose).
-2. A leitura é só de leitura (não marca nada como lido) e começa nas caixas registadas na app.
-3. Está feito quando um envio de teste chega a uma caixa externa e a resposta aparece na triagem.
+2. `LACATONI_AUTHSERV_ID`: o nome com que o servidor de correio assina o cabeçalho `Authentication-Results` (o
+   primeiro campo, por exemplo `mx.lacatoni.pt`). Sem ele, a app e o worker não arrancam em produção com o IMAP
+   ligado: um cabeçalho forjado pelo remetente passaria por bom (PE-602).
+3. A leitura é só de leitura (não marca nada como lido) e começa nas caixas registadas na app.
+4. Está feito quando um envio de teste chega a uma caixa externa e a resposta aparece na triagem.
 
 Sem `LACATONI_SMTP_HOST`, em produção a app recusa enviar em vez de fingir que enviou.
 

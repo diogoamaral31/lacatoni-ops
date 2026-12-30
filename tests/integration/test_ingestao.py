@@ -17,6 +17,7 @@ from lacatoni_ops.comercial import (
     criar_versao,
     enviar_versao,
 )
+from lacatoni_ops.comunicacao import CanalPorPreferencia
 from lacatoni_ops.ingestao import (
     FonteFalsa,
     adicionar_caixa,
@@ -31,6 +32,7 @@ from lacatoni_ops.ingestao import (
 )
 from lacatoni_ops.platform.authz import Papel, Recusado, Utilizador
 from lacatoni_ops.platform.storage import ArmazemLocal, SemAntivirus
+from lacatoni_ops.worker.ciclo import ciclo
 from tests.helpers import novo_cliente, novo_sku, novo_utilizador
 
 pytestmark = pytest.mark.db
@@ -297,3 +299,36 @@ def test_two_thousand_messages_are_ingested_well_within_the_window(c: Cenario) -
     assert c.conn.execute("SELECT count(*) FROM mensagem").fetchone() == (2000,)
     print(f"2000 mensagens em {segundos:.1f} s")
     assert segundos < 120
+
+
+# ---------------------------------------------------------------- PE-602: entrada segura
+def test_a_reply_from_someone_who_is_not_a_contact_is_only_suggested(c: Cenario) -> None:
+    pid, _, _ = c.proposta()
+    c.chega(mid="<fwd@outro>", de="alguem@outro.pt", in_reply_to="<v1@lacatoni>")
+    c.ingerir()
+    m = c.mensagem("<fwd@outro>")
+    assert (m["proposta_id"], m["proposta_sugerida_id"], m["estado"]) == (None, pid, "por_triar")
+
+
+def test_a_thread_follow_up_from_someone_who_is_not_a_contact_is_only_suggested(c: Cenario) -> None:
+    pid, numero, _ = c.proposta()
+    c.fonte.entregar("comercial@lacatoni.pt", "INBOX", email_falso(mid="<1@clube>", assunto=f"[{numero}]"), thread="T9")
+    c.fonte.entregar("comercial@lacatoni.pt", "INBOX",
+                     email_falso(mid="<2@outro>", de="alguem@outro.pt", assunto="também quero"), thread="T9")
+    c.ingerir()
+    assert c.mensagem("<1@clube>")["proposta_id"] == pid
+    m = c.mensagem("<2@outro>")
+    assert (m["proposta_id"], m["proposta_sugerida_id"]) == (None, pid)
+
+
+def test_the_worker_checks_who_wrote_the_authentication_header(c: Cenario) -> None:
+    c.chega(mid="<forjado@clube>", auth="mx.de-outro.pt; dmarc=pass header.from=clube.pt")
+    c.chega(mid="<bom@clube>")
+    ciclo(c.conn, canal=CanalPorPreferencia(c.conn), armazem=c.armazem, fonte=c.fonte, authserv_id="mx.lacatoni.pt")
+    assert c.mensagem("<forjado@clube>")["autenticada"] is False
+    assert c.mensagem("<bom@clube>")["autenticada"] is True
+
+
+def test_a_mailbox_is_real_unless_marked_synthetic(c: Cenario) -> None:
+    teste = adicionar_caixa(c.conn, endereco="simulados@lacatoni.local", tipo="PARTILHADA", sintetica=True)
+    assert dict(c.conn.execute("SELECT id, sintetica FROM caixa_email").fetchall()) == {c.caixa: False, teste: True}

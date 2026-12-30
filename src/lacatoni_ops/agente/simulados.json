@@ -1,0 +1,235 @@
+[
+ {
+  "id": "sku-citado",
+  "de": "rui@leoes.pt",
+  "assunto": "Repetição dos polos",
+  "corpo": "Bom dia,\n\nQueremos repetir os polos azuis e brancos do ano passado (26LC012COAZBRMM): 20 M, 15 L e 10 XL.\n\nObrigado,\nRui Mendes",
+  "decisoes": [
+   "existente"
+  ],
+  "esperado": {
+   "classe": "pedido",
+   "confianca": 0.95,
+   "linhas": [
+    {
+     "descricao": "polos azuis e brancos do ano passado (26LC012COAZBRMM)",
+     "molde": "polo",
+     "cores": [
+      "azul",
+      "branco"
+     ],
+     "tamanhos": [
+      {
+       "tamanho": "M",
+       "quantidade": 20
+      },
+      {
+       "tamanho": "L",
+       "quantidade": 15
+      },
+      {
+       "tamanho": "XL",
+       "quantidade": 10
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "existente-por-nome",
+  "de": "rui@leoes.pt",
+  "assunto": "Polos para a equipa B",
+  "corpo": "Olá,\n\nPrecisamos de polos em piqué, azul e branco, iguais aos da equipa principal: 12 M e 8 L.\n\nCumprimentos,\nRui Mendes",
+  "decisoes": [
+   "existente"
+  ],
+  "esperado": {
+   "classe": "pedido",
+   "confianca": 0.9,
+   "linhas": [
+    {
+     "descricao": "polos iguais aos da equipa principal",
+     "molde": "polo",
+     "malha": "piqué",
+     "cores": [
+      "azul",
+      "branco"
+     ],
+     "tamanhos": [
+      {
+       "tamanho": "M",
+       "quantidade": 12
+      },
+      {
+       "tamanho": "L",
+       "quantidade": 8
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "artigo-novo",
+  "de": "sonia@atletico.pt",
+  "assunto": "T-shirts de treino",
+  "corpo": "Boa tarde,\n\nQueremos t-shirts de treino em algodão, brancas, com o emblema do clube no peito: 30 M e 20 L. Precisamos delas até 15 de março.\n\nSónia Vale",
+  "decisoes": [
+   "novo"
+  ],
+  "esperado": {
+   "classe": "pedido",
+   "confianca": 0.9,
+   "prazo_texto": "até 15 de março",
+   "notas_design": "emblema do clube no peito",
+   "linhas": [
+    {
+     "descricao": "t-shirts de treino",
+     "molde": "t-shirt",
+     "malha": "algodão",
+     "cores": [
+      "branco"
+     ],
+     "personalizacao": "emblema do clube no peito",
+     "tamanhos": [
+      {
+       "tamanho": "M",
+       "quantidade": 30
+      },
+      {
+       "tamanho": "L",
+       "quantidade": 20
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "mistura",
+  "de": "sonia@atletico.pt",
+  "assunto": "Encomenda para o torneio",
+  "corpo": "Olá,\n\nPara o torneio precisamos de:\n- 10 t-shirts de algodão vermelhas e pretas, tamanho XL (iguais às da época passada);\n- 15 polos em piqué brancos, tamanho M.\n\nObrigada,\nSónia",
+  "decisoes": [
+   "existente",
+   "novo"
+  ],
+  "esperado": {
+   "classe": "pedido",
+   "confianca": 0.9,
+   "linhas": [
+    {
+     "descricao": "t-shirts iguais às da época passada",
+     "molde": "t-shirt",
+     "malha": "algodão",
+     "cores": [
+      "vermelho",
+      "preto"
+     ],
+     "tamanhos": [
+      {
+       "tamanho": "XL",
+       "quantidade": 10
+      }
+     ]
+    },
+    {
+     "descricao": "polos brancos",
+     "molde": "polo",
+     "malha": "piqué",
+     "cores": [
+      "branco"
+     ],
+     "tamanhos": [
+      {
+       "tamanho": "M",
+       "quantidade": 15
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "nao-pedido",
+  "de": "sonia@atletico.pt",
+  "assunto": "Comprovativo de pagamento",
+  "corpo": "Bom dia,\n\nSegue em anexo o comprovativo de pagamento da fatura de janeiro.\n\nCumprimentos,\nSónia Vale",
+  "decisoes": [],
+  "esperado": {
+   "classe": "nao_pedido",
+   "confianca": 0.95
+  }
+ },
+ {
+  "id": "incerto",
+  "de": "rui@leoes.pt",
+  "assunto": "Equipamentos para a próxima época",
+  "corpo": "Olá,\n\nEstamos a pensar em equipamentos novos para a próxima época. Conseguem enviar-nos algumas ideias e catálogos?\n\nRui",
+  "decisoes": [],
+  "esperado": {
+   "classe": "incerto",
+   "confianca": 0.5
+  }
+ },
+ {
+  "id": "personalizacao",
+  "de": "rui@leoes.pt",
+  "assunto": "Polos com nomes",
+  "corpo": "Bom dia,\n\nQueremos polos azuis e brancos em piqué, com nome e número nas costas: 5 M e 5 L. Envio a lista de nomes amanhã.\n\nRui Mendes",
+  "decisoes": [
+   "existente"
+  ],
+  "esperado": {
+   "classe": "pedido",
+   "confianca": 0.9,
+   "linhas": [
+    {
+     "descricao": "polos",
+     "molde": "polo",
+     "malha": "piqué",
+     "cores": [
+      "azul",
+      "branco"
+     ],
+     "personalizacao": "nome e número nas costas",
+     "tamanhos": [
+      {
+       "tamanho": "M",
+       "quantidade": 5
+      },
+      {
+       "tamanho": "L",
+       "quantidade": 5
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "remetente-desconhecido",
+  "de": "compras@novaequipa.pt",
+  "assunto": "Pedido de orçamento",
+  "corpo": "Boa tarde,\n\nPedimos orçamento para 50 t-shirts pretas de algodão, tamanhos variados.\n\nObrigado.",
+  "decisoes": [
+   "por_decidir"
+  ],
+  "esperado": {
+   "classe": "pedido",
+   "confianca": 0.8,
+   "linhas": [
+    {
+     "descricao": "t-shirts, tamanhos variados",
+     "molde": "t-shirt",
+     "malha": "algodão",
+     "cores": [
+      "preto"
+     ],
+     "tamanhos": []
+    }
+   ]
+  }
+ }
+]

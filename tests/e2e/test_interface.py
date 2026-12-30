@@ -14,19 +14,23 @@ import threading
 import time
 import zlib
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 
 import psycopg
 import pytest
 
+from lacatoni_ops import agente, comunicacao, producao
 from lacatoni_ops import comercial as com
-from lacatoni_ops import comunicacao, producao
 from lacatoni_ops import design as des
+from lacatoni_ops.agente.simulador import InterpretadorSimulado, injetar_simulados
 from lacatoni_ops.comunicacao import CanalClienteFake
 from lacatoni_ops.interpretacao import InterpretadorFalso, QuotaDiariaEsgotada
 from lacatoni_ops.platform import totp
 from lacatoni_ops.platform.authz import Papel, Utilizador
+from lacatoni_ops.platform.consumidor import processar_um
+from lacatoni_ops.platform.flags import set_flag
 from lacatoni_ops.platform.storage import armazem_do_ambiente
 from lacatoni_ops.web import criar_app, experiencia
 from tests.conftest import TEST_URL
@@ -623,3 +627,148 @@ def test_administrator_authorizes_the_writer_and_repeats_what_failed(page: Page,
     page.on("dialog", lambda d: d.accept())
     page.click("#revogar")
     expect(page.locator("#autorizar")).to_be_visible()
+
+
+def test_the_app_wears_the_lacatoni_identity(page: Page, servidor: str) -> None:
+    """PE-613: o logótipo e as fontes da marca, servidos pela própria app. Nenhum pedido sai para fora (RGPD e CSP)."""
+    fora: list[str] = []
+    page.on("request", lambda r: fora.append(r.url) if not r.url.startswith((servidor, "data:")) else None)
+    page.goto("/")
+    expect(page.locator("#login [role=img][aria-label=Lacatoni]")).to_be_visible()
+    entrar(page, "Ana Comercial")
+    expect(page.locator("aside [role=img][aria-label=Lacatoni]")).to_be_visible()
+    titulo = page.locator("main h1").first
+    expect(titulo).to_be_visible()
+    assert "Bebas Neue" in titulo.evaluate("e => getComputedStyle(e).fontFamily")
+    assert "Inter" in page.evaluate("() => getComputedStyle(document.body).fontFamily")
+    page.evaluate("() => document.fonts.ready")
+    carregadas = page.evaluate("() => [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family)")
+    assert {"Bebas Neue", "Inter"} <= {f.strip('"') for f in carregadas}
+    assert page.locator("link[rel=icon]").get_attribute("href") == "marca/favicon.svg"
+    assert fora == []
+
+
+def _agente_com_os_simulados(conn: psycopg.Connection, ids: list[str] | None = None) -> None:
+    set_flag(conn, "agente.pedidos", True, autor="teste")
+    injetar_simulados(conn, armazem_do_ambiente(), ids=ids)
+    agente.semear(conn, so_sinteticas=True)
+    passo = agente.passo_extrair(InterpretadorSimulado())
+    while processar_um(conn, agente.FILA_EXTRAIR, passo) or processar_um(conn, agente.FILA_RESOLVER,
+                                                                          agente.passo_resolver):
+        pass
+
+
+def test_the_commercial_confirms_the_draft_and_design_gets_the_task(page: Page, conn: psycopg.Connection) -> None:
+    """F6 (ADR-0007): o agente prepara o rascunho; o comercial escreve o preço que falta e confirma; a Design recebe
+    o pedido de maquete com o briefing."""
+    _agente_com_os_simulados(conn)
+    dono = conn.execute("SELECT u.nome FROM pedido_agente p JOIN mensagem m ON m.id = p.mensagem_id"
+                        " JOIN utilizador u ON u.id = p.comercial_id WHERE m.assunto = 'T-shirts de treino'").fetchone()
+    assert dono
+    entrar(page, dono[0])
+    page.goto("/#/triagem")                                                         # PE-612: a triagem liga ao pedido
+    email = page.locator("#main .card", has_text="T-shirts de treino")
+    expect(email).to_contain_text("Agente: encomenda")
+    email.get_by_role("link", name="Abrir o pedido do agente").click()
+    expect(page.locator("#main h1")).to_have_text("T-shirts de treino")
+    page.locator("#nav a", has_text="Pedidos").click()
+    page.locator("#main tr", has_text="T-shirts de treino").click()
+    expect(page.locator("#main .warnbox")).to_contain_text("escreve o preço")
+    expect(page.locator("#main")).to_contain_text("a Design recebe esta data")        # PE-609: o prazo lido
+    page.locator("#pr1").fill("9.90")
+    page.locator("#confirmar").click()
+    aviso(page, "Proposta criada. Os artigos novos já estão na Design.")
+    expect(page.locator("#main h1")).to_contain_text("Aguarda Design")
+    expect(page.locator("#main .banner", has_text="Próximo passo")).to_contain_text("a Design entregar")   # PE-612
+    expect(page.locator("#main ol.steps li[aria-current=step]")).to_have_text("Aguarda Design")
+    page.locator("#nav a", has_text="Pedidos").click()                                    # PE-609: a fase
+    page.locator("[data-filtro=todos]").click()
+    linha = page.locator("#main tr", has_text="T-shirts de treino")
+    expect(linha).to_contain_text("À espera das maquetes")
+    linha.click()
+    expect(page.locator("#main")).to_contain_text("1 de 1 maquete por entregar")
+    sair(page)
+    conn.execute("UPDATE design_tarefa SET prazo = now() - interval '1 day' WHERE briefing LIKE %s",
+                 ("%emblema do clube no peito%",))
+    entrar(page, "Marta Design")
+    page.goto("/#/design")
+    tarefa = page.locator("#main tr", has_text="emblema do clube no peito")
+    expect(tarefa).to_contain_text("À espera do Design")
+    expect(tarefa).to_contain_text("Atrasado")                                      # PE-612: em texto, não só cor
+    tarefa.locator("[data-e]").click()
+    page.locator("#fi").set_input_files({"name": "tshirt.png", "mimeType": "image/png", "buffer": PNG})
+    page.locator("#dialog #ok").click()
+    aviso(page, "Maquete entregue")
+    tarefa = page.locator("#main tr", has_text="emblema do clube no peito")
+    expect(tarefa).not_to_contain_text("Atrasado")
+    expect(tarefa.locator("img[alt^='Maquete 1']")).to_have_attribute("src", re.compile(r"^data:image/png;base64,"))
+
+
+def test_the_next_draft_of_the_same_article_suggests_the_practised_price(page: Page, conn: psycopg.Connection) -> None:
+    """PE-614: o preço escrito para um artigo sem preço na tabela volta, marcado como sugestão, no rascunho seguinte do
+    mesmo artigo."""
+    _agente_com_os_simulados(conn)
+    row = conn.execute("SELECT p.id, p.comercial_id, p.revisao, u.nome FROM pedido_agente p JOIN mensagem m"
+                       " ON m.id = p.mensagem_id JOIN utilizador u ON u.id = p.comercial_id"
+                       " WHERE m.assunto = 'T-shirts de treino'").fetchone()
+    assert row
+    eu = Utilizador(int(row[1]), frozenset({Papel.COMERCIAL}))
+    rev = agente.editar_rascunho(conn, pedido_id=row[0], autor=eu, revisao=row[2],
+                                 linhas=[agente.AlteracaoLinhaPedido(1, preco_unit=Decimal("9.90"))])
+    agente.confirmar_pedido(conn, pedido_id=row[0], autor=eu, revisao=rev)
+    # o mesmo email volta a chegar; só o mesmo comercial está ativo para o receber
+    outros = [r[0] for r in conn.execute(
+        "UPDATE utilizador SET ativo = false WHERE id <> %s AND ativo AND id IN"
+        " (SELECT utilizador_id FROM utilizador_papel WHERE papel = 'comercial') RETURNING id", (eu.id,))]
+    try:
+        _agente_com_os_simulados(conn, ids=["artigo-novo"])
+    finally:
+        conn.execute("UPDATE utilizador SET ativo = true WHERE id = ANY(%s)", (outros,))
+
+    entrar(page, row[3])
+    page.locator("#nav a", has_text="Pedidos").click()
+    page.locator("#main tr", has_text="T-shirts de treino").click()
+    expect(page.locator("#pr1")).to_have_value("9.90")
+    expect(page.locator("#main .pill", has_text="Sugestão")).to_be_visible()
+    expect(page.locator("#main .warnbox")).to_have_count(0)
+    page.locator("#confirmar").click()
+    aviso(page, "Proposta criada. Os artigos novos já estão na Design.")
+
+
+def test_the_basics_of_accessibility(page: Page) -> None:
+    """PE-610: o modal é um diálogo que prende o foco, fecha com Esc e devolve o foco; os separadores são uma tablist
+    que se muda com as setas; o toast é anunciado; as linhas clicáveis são ligações."""
+    entrar(page, "Ana Comercial")
+    expect(page.locator("#toast")).to_have_attribute("role", "status")
+
+    link = page.locator("#main tr.link a").first                 # a linha é uma ligação a sério
+    expect(link).to_have_attribute("href", re.compile(r"^#/propostas/\d+$"))
+
+    nova = page.locator("#nova")
+    nova.focus()
+    page.keyboard.press("Enter")
+    dialogo = page.locator("#dialog")
+    expect(dialogo).to_have_attribute("role", "dialog")
+    expect(dialogo).to_have_attribute("aria-modal", "true")
+    expect(dialogo).to_have_accessible_name("Nova proposta")
+    expect(page.locator("#cli")).to_be_focused()
+    dentro = "document.getElementById('dialog').contains(document.activeElement)"
+    for tecla in ["Tab"] * 4 + ["Shift+Tab"] * 4:                # 3 elementos: dá a volta sem sair
+        page.keyboard.press(tecla)
+        assert page.evaluate(dentro), tecla
+    page.keyboard.press("Escape")
+    expect(page.locator("#modal")).to_be_hidden()
+    expect(nova).to_be_focused()                                 # o foco volta a quem abriu
+
+    page.goto("/#/triagem")
+    lista = page.locator("#main [role=tablist]")
+    escolhido = lista.locator("[role=tab][aria-selected=true]")
+    expect(escolhido).to_have_count(1)
+    primeiro = escolhido.inner_text()
+    escolhido.focus()
+    page.keyboard.press("ArrowRight")
+    escolhido = page.locator("#main [role=tablist] [role=tab][aria-selected=true]")
+    expect(escolhido).not_to_have_text(primeiro)
+    expect(escolhido).to_be_focused()                            # o foco segue o separador, mesmo com a página nova
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#main [role=tab][aria-selected=true]")).to_have_text(primeiro)

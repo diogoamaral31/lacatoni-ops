@@ -9,6 +9,7 @@ from datetime import date, timedelta
 
 import psycopg
 
+from lacatoni_ops.agente import apagar_rascunhos_antigos
 from lacatoni_ops.comunicacao import (
     CanalInterno,
     avisar_alertas,
@@ -16,7 +17,7 @@ from lacatoni_ops.comunicacao import (
     projetar_notificacoes,
 )
 from lacatoni_ops.ingestao import FonteCorreio, apagar_mensagens_antigas, ingerir_todas
-from lacatoni_ops.interpretacao import apagar_interpretacoes_antigas
+from lacatoni_ops.interpretacao import apagar_interpretacoes_antigas, apagar_quota_antiga
 from lacatoni_ops.kpi import verificar_kp4
 from lacatoni_ops.operacao import alertas_da_operacao
 from lacatoni_ops.platform.alertas import registar_batimento
@@ -42,15 +43,17 @@ class ResultadoCiclo:
 
 
 def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObjetos,
-          fonte: FonteCorreio | None = None, expiram: dict[str, date] | None = None) -> ResultadoCiclo | None:
-    """None se outro worker está a meio de um ciclo. Sem `fonte` (ainda não há a real) não ingere."""
+          fonte: FonteCorreio | None = None, expiram: dict[str, date] | None = None,
+          authserv_id: str | None = None) -> ResultadoCiclo | None:
+    """None se outro worker está a meio de um ciclo. Sem `fonte` (ainda não há a real) não ingere. `authserv_id` é o
+    nome com que o servidor de correio da Lacatoni assina o seu Authentication-Results (PE-315, PE-602)."""
     row = conn.execute("SELECT pg_try_advisory_lock(%s)", (_LOCK,)).fetchone()
     if not row or not row[0]:
         return None
     r = ResultadoCiclo()
 
     def ingerir(f: FonteCorreio) -> None:
-        total = ingerir_todas(conn, fonte=f, armazem=armazem)
+        total = ingerir_todas(conn, fonte=f, armazem=armazem, authserv_id=authserv_id)
         r.ingeridas = total.novas
         r.erros += [f"caixa {caixa}: {erro}" for caixa, erro in total.falhas.items()]
 
@@ -63,6 +66,8 @@ def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObje
 
     def reter() -> None:
         r.apagadas = apagar_mensagens_antigas(conn, armazem) + apagar_interpretacoes_antigas(conn)
+        apagar_quota_antiga(conn)
+        apagar_rascunhos_antigos(conn)
 
     def verificar() -> None:
         if valor := verificar_kp4(conn, hoje()):

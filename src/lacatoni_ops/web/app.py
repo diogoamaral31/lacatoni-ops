@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from lacatoni_ops import agente as ag
 from lacatoni_ops import catalogo as cat
 from lacatoni_ops import comercial as com
 from lacatoni_ops import comunicacao as cm
@@ -59,7 +60,7 @@ from lacatoni_ops.platform.storage import (
     cabecalhos_descarga,
 )
 
-from . import admin, adocao, auth, bridge, correio, experiencia, sugestoes
+from . import admin, adocao, auth, bridge, correio, experiencia, pedidos, sugestoes
 from . import producao as rotas_producao
 from .bridge import com_sage
 from .comum import CANAL_DEV, Conn, User, canal_cliente, diff_json
@@ -98,7 +99,8 @@ def me(conn: Conn, u: User) -> dict[str, Any]:
             "pode": sorted(a.value for a in Acao if pode(u, a)),
             "guardrail": is_enabled(conn, cat.FLAG_GUARDRAIL),
             "sugestoes": (ve := pode(u, Acao.EDITAR_PROPOSTA) and inter.assistido_ligado(conn)),
-            "experimentar_llm": ve and experiencia.disponivel()}
+            "experimentar_llm": ve and experiencia.disponivel(),
+            "pedidos": pode(u, Acao.VER_PEDIDOS) and ag.agente_ligado(conn)}
 
 
 # ------------------------------------------------------------------ apoio
@@ -127,7 +129,7 @@ def definir_prefixos(cid: int, body: PrefixosDoCliente, conn: Conn, u: User) -> 
 def catalogos(conn: Conn, u: User) -> dict[str, list[dict[str, str]]]:
     colunas = {"prefixo": "descricao", "molde": "nome", "malha": "nome", "cor": "nome", "tamanho": "nome"}
     return {t: [{"codigo": r[0], "nome": r[1]} for r in conn.execute(
-        f"SELECT codigo, {c} FROM {t} WHERE ativo ORDER BY codigo")]  # noqa: S608
+        f"SELECT codigo, {c} FROM {t} WHERE ativo ORDER BY {'ordem' if t == 'tamanho' else 'codigo'}")]  # noqa: S608
         for t, c in colunas.items()}
 
 
@@ -481,14 +483,18 @@ def desistir_alteracao(pid: int, body: Cancelar, conn: Conn, u: User) -> dict[st
     return {"estado": des.estado_proposta(conn, pid).value}
 
 
+def sage_verificado() -> bool:
+    """TODO(PE-203): a verificação no Sage (C11) passa a vir da Bridge. Até lá só desenvolvimento e testes a assumem;
+    em produção, sem a variável, não se geram SKUs (falha fechado)."""
+    return os.environ.get("LACATONI_SAGE_VERIFICADO", "0" if em_producao() else "1") == "1"
+
+
 @router.post("/versoes/{vid}/gerar-skus")
 def gerar_skus(vid: int, conn: Conn, u: User) -> dict[str, Any]:
     pid, _, _ = _versao_info(conn, vid)
     _proposta_ou_404(conn, u, pid)
-    # TODO(PE-203): a verificação no Sage (C11) passa a vir da Bridge; em desenvolvimento assume-se OK.
-    ok = os.environ.get("LACATONI_SAGE_VERIFICADO", "1") == "1"
     with com_sage(conn, pid):
-        ids = com.gerar_skus_da_versao(conn, versao_id=vid, verificacao_sage_ok=ok)
+        ids = com.gerar_skus_da_versao(conn, versao_id=vid, verificacao_sage_ok=sage_verificado())
     return {"skus": len(ids), "estado": des.estado_proposta(conn, pid).value}
 
 
@@ -541,13 +547,19 @@ def pedido_artigo(body: PedidoArtigo, conn: Conn, u: User) -> dict[str, int]:
 def tarefas_design(conn: Conn, u: User) -> list[dict[str, Any]]:
     if not (pode(u, Acao.GERIR_TAREFA_DESIGN) or pode(u, Acao.EDITAR_PROPOSTA)):
         raise Recusado("sem permissão")
+    rows = [r for r in conn.execute(
+        "SELECT t.id, p.id, p.numero, pa.descricao, t.briefing, t.estado, t.prazo, p.comercial_id,"
+        " t.estado = 'pedida' AND t.prazo < now()"
+        " FROM design_tarefa t JOIN proposta p ON p.id = t.proposta_id JOIN pedido_artigo pa"
+        " ON pa.id = t.pedido_artigo_id WHERE t.estado <> 'cancelada' ORDER BY t.estado, t.id DESC")
+        if pode_ver_proposta(u, r[7])]
+    maquetes: dict[int, list[dict[str, Any]]] = {}       # PE-612: para as miniaturas (uma consulta para todas)
+    for tid, n, h, nome in conn.execute("SELECT tarefa_id, n, hash, nome FROM maquete WHERE tarefa_id = ANY(%s)"
+                                        " ORDER BY tarefa_id, n", ([r[0] for r in rows],)):
+        maquetes.setdefault(tid, []).append({"n": n, "hash": h, "nome": nome})
     return [{"id": r[0], "proposta_id": r[1], "numero": r[2], "artigo": r[3], "briefing": r[4],
-             "estado": r[5], "prazo": r[6].isoformat() if r[6] else None, "dono": r[7]}
-            for r in conn.execute(
-                "SELECT t.id, p.id, p.numero, pa.descricao, t.briefing, t.estado, t.prazo, p.comercial_id"
-                " FROM design_tarefa t JOIN proposta p ON p.id = t.proposta_id JOIN pedido_artigo pa"
-                " ON pa.id = t.pedido_artigo_id WHERE t.estado <> 'cancelada' ORDER BY t.estado, t.id DESC")
-            if pode_ver_proposta(u, r[7])]
+             "estado": r[5], "prazo": r[6].isoformat() if r[6] else None, "dono": r[7], "atrasada": bool(r[8]),
+             "maquetes": maquetes.get(r[0], [])} for r in rows]
 
 
 class NovaTarefa(BaseModel):
@@ -845,6 +857,7 @@ def criar_app() -> FastAPI:
     app.include_router(router)
     app.include_router(correio.router)
     app.include_router(sugestoes.router)
+    app.include_router(pedidos.router)
     app.include_router(experiencia.router)
     app.include_router(admin.router)
     app.include_router(adocao.router)
