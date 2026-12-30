@@ -104,3 +104,14 @@ def test_a_dead_database_does_not_break_the_error_response(tmp_path: Path, monke
     cliente = TestClient(criar_app())
     for _ in range(6):
         assert cliente.get("/readyz").status_code == 503
+
+
+def test_a_stopped_worker_is_noticed(conn: psycopg.Connection, tmp_path: Path) -> None:
+    """Sem isto, um worker que nunca arrancou só se notava quando houvesse avisos por entregar."""
+    def codigos() -> list[str]:
+        return [a.codigo for a in alertas_da_operacao(conn, expiram={})]
+    assert "worker_parado" not in codigos()
+    conn.execute("UPDATE worker_batimento SET em = now() - interval '16 minutes'")
+    assert "worker_parado" in codigos()
+    ciclo(conn, canal=CanalPorPreferencia(conn), armazem=armazem_local(tmp_path))
+    assert "worker_parado" not in codigos()

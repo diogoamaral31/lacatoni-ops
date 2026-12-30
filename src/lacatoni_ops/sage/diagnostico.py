@@ -2,7 +2,8 @@
 
 - que colunas um `INSERT` em `ARTIGOS` tem de preencher (obrigatórias e sem valor por omissão);
 - se o Sage assina os documentos (colunas de hash/ATCUD em `DOCGCCAB`) e em que tipos: esses nunca por SQL;
-- que triggers correm ao escrever nessas tabelas.
+- que triggers correm ao escrever nessas tabelas;
+- se o próprio Sage recusa dois artigos com o mesmo código (a última defesa contra duplicados, PE-211).
 
 Corre-se à mão, fora de horas: `python -m lacatoni_ops.sage --diagnostico`."""
 from __future__ import annotations
@@ -34,6 +35,15 @@ TRIGGERS_SQL = (
     "SELECT OBJECT_NAME(T.parent_id) AS tabela, T.name FROM sys.triggers AS T"
     " WHERE OBJECT_NAME(T.parent_id) IN ('ARTIGOS', 'DOCGCCAB', 'DOCGCLIN') ORDER BY 1, 2"
 )
+# Índices únicos (ou a chave primária) de ARTIGOS que têm a coluna CODIGO, com o número de colunas de cada um.
+UNICIDADE_SQL = (
+    "SELECT I.name, (SELECT COUNT(*) FROM sys.index_columns AS N WHERE N.object_id = I.object_id"
+    " AND N.index_id = I.index_id AND N.is_included_column = 0) AS colunas, C.name AS coluna"
+    " FROM sys.indexes AS I JOIN sys.index_columns AS X ON X.object_id = I.object_id AND X.index_id = I.index_id"
+    " JOIN sys.columns AS C ON C.object_id = X.object_id AND C.column_id = X.column_id"
+    " WHERE I.object_id = OBJECT_ID('dbo.ARTIGOS') AND I.is_unique = 1 AND I.is_disabled = 0 AND I.has_filter = 0"
+    " AND X.is_included_column = 0 ORDER BY I.name, X.key_ordinal"
+)
 _ASSINATURA = re.compile(r"HASH|ATCUD|ASSINA|SIGN|CERTIF", re.I)
 _IDENTIFICADOR = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 
@@ -44,6 +54,7 @@ class Diagnostico:
     colunas_assinatura: list[str]
     documentos: dict[str, tuple[int, dict[str, int]]] = field(default_factory=dict)
     triggers: list[tuple[str, str]] = field(default_factory=list)
+    codigo_unico: bool = False
 
     def assinados(self) -> list[str]:
         """Tipos de documento com alguma coluna de assinatura preenchida: não se escrevem por SQL."""
@@ -72,7 +83,8 @@ def diagnosticar(consultar: Consultar) -> Diagnostico:
         for tpdoc, n, *cheias in consultar(DOCUMENTOS_SQL.format(colunas=contagens)):
             documentos[str(tpdoc).strip()] = (int(n), {c: int(v or 0) for c, v in zip(assinatura, cheias, strict=True)})
     triggers = [(str(t), str(nome)) for t, nome in consultar(TRIGGERS_SQL)]
-    return Diagnostico(obrigatorias, assinatura, documentos, triggers)
+    codigo_unico = any(int(n) == 1 and str(coluna).upper() == "CODIGO" for _, n, coluna in consultar(UNICIDADE_SQL))
+    return Diagnostico(obrigatorias, assinatura, documentos, triggers, codigo_unico)
 
 
 def relatorio(d: Diagnostico) -> str:
@@ -91,4 +103,7 @@ def relatorio(d: Diagnostico) -> str:
         linhas.append(f"Sem assinatura: {', '.join(sem) if sem else '(nenhum)'}")
     linhas.append("Triggers (lógica que corre ao escrever): "
                   + (", ".join(f"{t}.{n}" for t, n in d.triggers) if d.triggers else "(nenhum)"))
+    linhas.append("ARTIGOS.CODIGO é único: o Sage recusa um artigo repetido." if d.codigo_unico else
+                  "ATENÇÃO: ARTIGOS.CODIGO não tem índice único. Dois escritores ao mesmo tempo podiam duplicar um artigo:"
+                  " NÃO ligar o escritor sem o resolver com o parceiro Sage.")
     return "\n".join(linhas)

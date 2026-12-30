@@ -18,12 +18,13 @@ from .tarefas import (
     pedir_alteracao_maquete,
     sem_maquete,
     tempo_em_design,
+    tempos_em_design,
     trocar_artigo,
 )
 
 __all__ = [
     "Anexo", "MaqueteInfo", "maquetes_vigentes", "MaquetePendente", "atribuir_responsavel", "criar_tarefa", "entregar_maquete",
     "enviar_versao_com_maquetes", "estado_proposta", "estados_em_lote", "maquete_vigente", "maquetes_da_versao",
-    "pedir_alteracao_maquete", "sem_maquete", "tempo_em_design", "cancelar_proposta", "cancelar_tarefa", "diff_para_decisao",
+    "pedir_alteracao_maquete", "sem_maquete", "tempo_em_design", "tempos_em_design", "cancelar_proposta", "cancelar_tarefa", "diff_para_decisao",
     "trocar_artigo", "desistir_alteracao",
 ]

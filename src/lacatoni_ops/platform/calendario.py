@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from datetime import UTC, date, datetime, time, timedelta
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 LISBOA = ZoneInfo("Europe/Lisbon")
@@ -28,6 +29,7 @@ def pascoa(ano: int) -> date:
     return date(ano, mes, dia)
 
 
+@lru_cache(maxsize=64)      # consultado uma vez por dia contado: sem cache, dominava o cálculo dos KPIs
 def feriados_nacionais(ano: int) -> frozenset[date]:
     p = pascoa(ano)
     fixos = [(1, 1), (4, 25), (5, 1), (6, 10), (8, 15), (10, 5), (11, 1), (12, 1), (12, 8),

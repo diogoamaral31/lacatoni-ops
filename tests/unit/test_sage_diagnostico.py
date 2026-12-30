@@ -7,7 +7,14 @@ from typing import Any
 import pytest
 
 from lacatoni_ops.sage import SageError, assert_read_only
-from lacatoni_ops.sage.diagnostico import COLUNAS_SQL, DOCUMENTOS_SQL, TRIGGERS_SQL, diagnosticar, relatorio
+from lacatoni_ops.sage.diagnostico import (
+    COLUNAS_SQL,
+    DOCUMENTOS_SQL,
+    TRIGGERS_SQL,
+    UNICIDADE_SQL,
+    diagnosticar,
+    relatorio,
+)
 
 
 class SageFalso:
@@ -38,7 +45,7 @@ def sage_com_assinatura() -> SageFalso:
 
 
 def test_every_query_is_a_single_select() -> None:
-    for sql in (COLUNAS_SQL, TRIGGERS_SQL):
+    for sql in (COLUNAS_SQL, TRIGGERS_SQL, UNICIDADE_SQL):
         assert_read_only(sql)
     assert_read_only(DOCUMENTOS_SQL.format(colunas="COUNT(HASH) AS c0, COUNT(ATCUD) AS c1"))
 
@@ -77,3 +84,19 @@ def test_the_command_prints_the_report_and_writes_nothing(capsys: pytest.Capture
     assert "não escrever por SQL" in capsys.readouterr().out
     assert all(s.lstrip().upper().startswith("SELECT") for s in sage.pedidas)
     assert correr(["--diagnostico"], leitor=object()) == 1      # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("linhas", "unico"), [
+    ([("PK_ARTIGOS", 1, "CODIGO")], True),
+    ([("PK_ARTIGOS", 1, "ID"), ("UX_CODIGO", 1, "codigo")], True),
+    ([("UX_DOIS", 2, "CODIGO")], False),            # só é único em conjunto com outra coluna
+    ([], False),
+])
+def test_it_says_if_the_sage_itself_refuses_a_repeated_article(linhas: list[tuple[Any, ...]], unico: bool) -> None:
+    """A última defesa contra duplicados (PE-211): um escritor que acorda tarde só não duplica se CODIGO for único."""
+    sage = sage_com_assinatura()
+    sage.respostas = {"sys.indexes": linhas, **sage.respostas}
+    d = diagnosticar(sage.consultar)
+    assert d.codigo_unico is unico
+    texto = relatorio(d)
+    assert ("CODIGO é único" in texto) is unico and ("NÃO ligar o escritor" in texto) is not unico

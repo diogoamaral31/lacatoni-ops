@@ -18,10 +18,25 @@ from .validacao import VerificadorArtigo
 _CODIGO = re.compile(r"(?<![A-Z0-9])\d{2}[A-Z0-9]{13}(?![A-Z0-9])")
 
 
-def verificador_de_artigo(conn: psycopg.Connection, base: Mapping[str, LinhaSnapshot],
-                          texto: str) -> VerificadorArtigo:
+def artigo_da_linha_nova(conn: psycopg.Connection, base: Mapping[str, LinhaSnapshot], texto: str,
+                         variante: str) -> tuple[str, int | None] | None:
+    """(artigo XX+molde+malha, None), ("", pedido de artigo novo), ou None se não se sabe de que artigo é a linha."""
     skus = codigos_dos_skus(conn, [x.sku_id for x in base.values() if x.sku_id])
-    codigos_no_texto = _CODIGO.findall(texto.upper())
+    citados = {c[2:9] for c in _CODIGO.findall(texto.upper())
+               if c[9:] == variante and variante in variantes_do_artigo(conn, c[2:9])}
+    artigos = citados or {skus[x.sku_id][2:9] for x in base.values() if x.sku_id}
+    novos = set() if citados else {x.pedido_artigo_id for x in base.values() if x.pedido_artigo_id}
+    if not artigos and len(novos) == 1:
+        return "", novos.pop()
+    if len(artigos) != 1 or novos:
+        return None
+    return artigos.pop(), None
+
+
+def verificador_de_artigo(conn: psycopg.Connection, base: Mapping[str, LinhaSnapshot], texto: str,
+                          escolhidos: Mapping[tuple[str, str], str] | None = None) -> VerificadorArtigo:
+    """`escolhidos`: o código de artigo que uma pessoa indicou para uma linha nova, por (cor, tamanho)."""
+    skus = codigos_dos_skus(conn, [x.sku_id for x in base.values() if x.sku_id])
 
     def verificar(linha_key: str | None, cor: str, tamanho: str) -> str:
         variante = cor + tamanho
@@ -30,16 +45,15 @@ def verificador_de_artigo(conn: psycopg.Connection, base: Mapping[str, LinhaSnap
             if sku_id is None:          # artigo novo: o SKU só nasce na aprovação
                 return ""
             artigo = skus[sku_id][2:9]
+        elif codigo := (escolhidos or {}).get((cor, tamanho)):
+            artigo = codigo[2:9]
         else:
-            citados = {c[2:9] for c in codigos_no_texto
-                       if c[9:] == variante and variante in variantes_do_artigo(conn, c[2:9])}
-            artigos = citados or {skus[x.sku_id][2:9] for x in base.values() if x.sku_id}
-            novos = set() if citados else {x.pedido_artigo_id for x in base.values() if x.pedido_artigo_id}
-            if not artigos and len(novos) == 1:
-                return ""
-            if len(artigos) != 1 or novos:
+            achado = artigo_da_linha_nova(conn, base, texto, variante)
+            if achado is None:
                 return "não se sabe de que artigo é a linha nova"
-            artigo = artigos.pop()
+            if achado[1] is not None:
+                return ""
+            artigo = achado[0]
         molde = artigo[2:5]
         if (tamanhos := tamanhos_do_molde(conn, molde)) and tamanho not in tamanhos:
             return f"o tamanho {tamanho} não existe no molde {molde}"

@@ -23,7 +23,7 @@ async function api(path, opts = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const e = new Error(j.erro || (j.detail && JSON.stringify(j.detail)) || r.statusText);
+    const e = new Error((j.erro || (j.detail && JSON.stringify(j.detail)) || r.statusText) + (j.id_pedido ? ` (pedido ${j.id_pedido})` : ""));
     e.status = r.status; throw e;
   }
   return j;
@@ -39,6 +39,7 @@ async function agir(fn, ok) {
 function modal(html, onReady) { $("#dialog").innerHTML = html; $("#modal").hidden = false; if (onReady) onReady($("#dialog")); }
 const fechar = () => { $("#modal").hidden = true; };
 $("#modal").addEventListener("mousedown", e => { if (e.target.id === "modal") fechar(); });
+$("#modal").addEventListener("click", e => { if (e.target.closest("[data-fechar]")) fechar(); });   // sem onclick no HTML: a política de segurança (CSP) recusa-o
 const pode = a => ME.pode.includes(a), papel = p => ME.papeis.includes(p);
 const optCat = (k, vazio) => (vazio ? '<option value="">—</option>' : "") + CAT[k].map(c => `<option value="${esc(c.codigo)}">${esc(c.codigo)} · ${esc(c.nome)}</option>`).join("");
 
@@ -120,9 +121,9 @@ function definirSenha(token) {
 async function arrancar() {
   $("#login").hidden = true; $("#shell").hidden = false;
   CAT = await api("/catalogos");
-  const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/triagem", "Triagem", () => pode("editar_proposta")], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
+  const nav = [["#/propostas", "Propostas", () => pode("ver_proposta")], ["#/triagem", "Triagem", () => pode("editar_proposta")], ["#/sugestoes", "Sugestões", () => ME.sugestoes], ["#/pipeline", "Pipeline", () => pode("ver_proposta")], ["#/artigos", "Artigos", () => pode("editar_proposta")],
     ["#/design", "Design", () => pode("gerir_tarefa_design") || pode("editar_proposta")], ["#/skus", "SKUs a validar", () => pode("validar_sku")], ["#/producao", "Produção", () => pode("ver_producao")],
-    ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/clientes", "Clientes", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/utilizadores", "Utilizadores", () => pode("gerir_utilizadores")], ["#/arranque", "Arranque", () => pode("gerir_adocao")], ["#/kpis", "KPIs", () => pode("ver_kpis")], ["#/notificacoes", "Notificações", () => true], ["#/ajuda", "Ajuda", () => true]];
+    ["#/precos", "Preços", () => pode("gerir_precos")], ["#/catalogos", "Catálogos", () => pode("gerir_catalogos")], ["#/clientes", "Clientes", () => pode("gerir_catalogos")], ["#/alertas", "Alertas", () => pode("ver_auditoria")], ["#/sage", "Sage", () => pode("gerir_bridge")], ["#/utilizadores", "Utilizadores", () => pode("gerir_utilizadores")], ["#/arranque", "Arranque", () => pode("gerir_adocao")], ["#/kpis", "KPIs", () => pode("ver_kpis")], ["#/notificacoes", "Notificações", () => true], ["#/ajuda", "Ajuda", () => true]];
   $("#nav").innerHTML = nav.filter(n => n[2]()).map(n => `<a href="${n[0]}" data-h="${n[0]}">${n[1]}</a>`).join("");
   $("#me").innerHTML = `<b>${esc(ME.nome)}</b><small>${esc(ME.papeis.join(", "))}</small><a href="#" id="sair" class="small">Terminar sessão</a>`;
   $("#sair").onclick = async e => { e.preventDefault(); localStorage.removeItem("uid");
@@ -136,15 +137,22 @@ const rotas = [[/^#\/propostas\/(\d+)$/, p => proposta(+p[1])], [/^#\/propostas$
   [/^#\/design$/, () => design()], [/^#\/skus$/, () => skus()], [/^#\/precos$/, () => precos()], [/^#\/kpis$/, () => kpis()],
   [/^#\/notificacoes$/, () => notificacoes()], [/^#\/pipeline$/, () => pipeline()], [/^#\/catalogos$/, () => catalogosAdmin()],
   [/^#\/clientes$/, () => clientesPrefixos()], [/^#\/alertas$/, () => alertasPagina()], [/^#\/utilizadores$/, () => utilizadores()], [/^#\/triagem$/, () => triagem()],
-  [/^#\/arranque$/, () => arranque()], [/^#\/ajuda$/, () => ajuda()], [/^#\/producao$/, () => producaoPagina()], [/^#\/producao\/(\d+)$/, p => ordemProducao(+p[1])]];
+  [/^#\/sugestoes$/, () => sugestoes()], [/^#\/sugestoes\/(\d+)$/, p => sugestao(+p[1])],
+  [/^#\/sage$/, () => sagePagina()], [/^#\/arranque$/, () => arranque()], [/^#\/ajuda$/, () => ajuda()], [/^#\/producao$/, () => producaoPagina()], [/^#\/producao\/(\d+)$/, p => ordemProducao(+p[1])]];
+let ROTA = 0, MOSTRADA = 0;
 async function rota() {
   clearInterval(POLL);
+  const vez = ++ROTA;
   const inicio = pode("ver_proposta") ? "#/propostas" : pode("ver_producao") ? "#/producao" : "#/notificacoes";
   const h = location.hash || inicio;
   $$("#nav a").forEach(a => a.classList.toggle("on", h.startsWith(a.dataset.h)));
   for (const [re, fn] of rotas) {
     const m = h.match(re);
-    if (m) { try { await fn(m); } catch (e) { $("#main").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; } return; }
+    if (!m) continue;
+    try { await fn(m); } catch (e) { if (vez === ROTA) $("#main").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+    if (vez === ROTA) MOSTRADA = vez;
+    else if (MOSTRADA === ROTA) rota();      // chegou tarde e escreveu por cima da página atual: mostra-a outra vez
+    return;
   }
   location.hash = inicio;
 }
@@ -159,7 +167,7 @@ async function listaPropostas() {
     <select id="fe" style="max-width:220px"><option value="">Todos os estados</option>${Object.entries(ESTADOS).map(([k, v]) => `<option value="${k}" ${FILTRO.estado === k ? "selected" : ""}>${v[0]}</option>`).join("")}</select></div>
     ${ps.length ? `<table><tr><th>Proposta</th><th>Cliente</th><th>Estado</th><th>Versão</th><th class="num">Total</th><th>Comercial</th><th>Criada</th></tr>
     ${ps.map(p => `<tr class="link" data-id="${p.id}"><td class="mono">${esc(p.numero)}</td><td>${esc(p.cliente)}</td><td>${pill(p.estado)}</td><td>v${p.versao ?? "—"}</td><td class="num">${eur(p.total)}</td><td>${esc(p.comercial)}</td><td class="mut">${dt(p.criada_em)}</td></tr>`).join("")}</table>`
-      : '<div class="empty">Nenhuma proposta.</div>'}</div>`;
+      : '<div class="empty">Nenhuma proposta.</div>'}${ps.length >= 300 ? '<p class="small mut">Só aparecem as 300 mais recentes. Pesquisa ou filtra para veres as outras.</p>' : ""}</div>`;
   $$("tr.link").forEach(r => r.onclick = () => { location.hash = "#/propostas/" + r.dataset.id; });
   $("#q").onchange = e => { FILTRO.q = e.target.value; listaPropostas(); };
   $("#fe").onchange = e => { FILTRO.estado = e.target.value; listaPropostas(); };
@@ -168,7 +176,7 @@ async function listaPropostas() {
 async function novaProposta() {
   const cs = await api("/clientes");
   modal(`<h2>Nova proposta</h2><div class="f"><label>Cliente</label><select id="cli">${cs.map(c => `<option value="${c.id}">${esc(c.nome)}${c.codigo_sage ? "" : " (sem código Sage)"}</option>`).join("")}</select></div>
-    <div class="row"><button class="btn p" id="ok">Criar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`,
+    <div class="row"><button class="btn p" id="ok">Criar</button><button class="btn" data-fechar>Cancelar</button></div>`,
   d => { $("#ok", d).onclick = async () => {
     const r = await agir(() => api("/propostas", {method: "POST", body: {cliente_id: +$("#cli", d).value}}), "Proposta criada");
     fechar(); location.hash = "#/propostas/" + r.id; }; });
@@ -183,11 +191,12 @@ function linhaHtml(l, edita) {
   const acoes = edita ? `<td class="num nowrap"><button class="btn s" data-el="${l.id}" title="Editar linha">✎</button> <button class="btn s d" data-rl="${l.id}" title="Remover linha">×</button></td>` : "";
   return `<tr><td>${artigo}${pers}</td><td>${esc(l.cor)}</td><td>${esc(l.tamanho)}</td><td class="num">${l.qtd}</td><td class="num">${preco}${tag}</td><td class="num">${eur(l.qtd * l.preco_unit)}</td>${acoes}</tr>`;
 }
+const CAMPO = {qtd: "quantidade", preco_unit: "preço", personalizacoes: "personalizações", sku_id: "SKU"};
 function diffHtml(df) {
   if (!df || df.vazio) return "";
   const a = df.acrescentadas.map(x => `<div class="diffa">+ ${esc(x.cor)} ${esc(x.tamanho)} × ${x.qtd}</div>`).join("");
   const r = df.removidas.map(x => `<div class="diffr">− ${esc(x.cor)} ${esc(x.tamanho)} × ${x.qtd}</div>`).join("");
-  const c = df.alteradas.map(x => `<div class="diffc">~ ${esc(x.linha_key)}: ${Object.entries(x.campos).map(([k, [p, q]]) => `${esc(k)}: ${esc(p)} → ${esc(q)}`).join("; ")}</div>`).join("");
+  const c = df.alteradas.map(x => `<div class="diffc">~ ${esc(x.linha)}: ${Object.entries(x.campos).map(([k, [p, q]]) => `${esc(CAMPO[k] || k)}: ${esc(p)} → ${esc(q)}`).join("; ")}</div>`).join("");
   return `<div class="card"><h2>O que mudou face à versão anterior</h2>${a}${r}${c}</div>`;
 }
 function designHtml(d, edita) {
@@ -215,7 +224,7 @@ function corrigirDialog(id, vid, l) {
   modal(`<h2>Corrigir artigo</h2><p class="sub">${esc(l.artigo_novo)}. Os SKUs rejeitados ficam anulados e geras outros. Se o erro é na cor ou no tamanho, cria antes uma nova versão.</p>
     <div class="row"><div class="f"><label>Prefixo XX</label><select id="cx">${optCat("prefixo", 1)}</select></div><div class="f"><label>Molde</label><select id="co">${optCat("molde", 1)}</select></div><div class="f"><label>Malha</label><select id="cm">${optCat("malha", 1)}</select></div></div>
     <p class="small mut">Vazio = fica como está (o prefixo vazio é o do cliente).</p>
-    <div class="row"><button class="btn p" id="ok">Corrigir</button><button class="btn" onclick="fechar()">Cancelar</button></div>`,
+    <div class="row"><button class="btn p" id="ok">Corrigir</button><button class="btn" data-fechar>Cancelar</button></div>`,
   m => {
     $("#cx", m).value = l.pedido.prefixo || ""; $("#co", m).value = l.pedido.molde || ""; $("#cm", m).value = l.pedido.malha || "";
     $("#ok", m).onclick = () => agir(async () => {
@@ -257,19 +266,21 @@ async function proposta(id, versao) {
     </div><div>
       <div class="card"><h2>Versões</h2>${d.versoes.map(x => `<div style="margin-bottom:8px">${pill(x.estado, VERSAO)} <b>v${x.n}</b> <span class="mut small">${eur(x.total)}</span>
         <div class="small mut">${x.enviada_em ? "enviada " + dt(x.enviada_em) : ""}${x.decidida_em ? " · decidida " + dt(x.decidida_em) : ""}${x.desistida ? " · abandonada: " + esc(x.motivo_desistencia) : ""}</div>${x.evidencia ? `<div class="small">“${esc(x.evidencia)}”</div>` : ""}</div>`).join("")}</div>
+      <div id="sugestoes-da-proposta"></div>
       <div class="card"><h2>Histórico</h2><ul class="tl">${d.eventos.map(e => `<li><b>${esc(e.tipo.replaceAll("_", " "))}</b><div class="small mut">${dt(e.quando)}${e.para ? " → " + esc(e.para) : ""}</div></li>`).join("")}</ul></div>
     </div></div>`;
   $$(".tab").forEach(t => { t.onclick = () => proposta(id, +t.dataset.v); });
+  if (ME.sugestoes && d.e_dono) cartaoSugestoes(id);
   const on = (s, fn) => { if ($(s)) $(s).onclick = fn; };
   on("#a-enviar", () => envioDialog(id, ultima.id));
   on("#a-nv", () => agir(async () => { await api(`/propostas/${id}/versoes`, {method: "POST"}); proposta(id); }, "Nova versão criada"));
   on("#a-skus", () => agir(async () => { await api(`/versoes/${ultima.versao_aprovada || ultima.id}/gerar-skus`, {method: "POST"}); proposta(id); }, "SKUs gerados"));
-  on("#a-canc", () => modal('<h2>Cancelar proposta</h2><div class="f"><label>Motivo (obrigatório)</label><textarea id="m"></textarea></div><div class="row"><button class="btn d" id="ok">Cancelar proposta</button><button class="btn" onclick="fechar()">Voltar</button></div>',
+  on("#a-canc", () => modal('<h2>Cancelar proposta</h2><div class="f"><label>Motivo (obrigatório)</label><textarea id="m"></textarea></div><div class="row"><button class="btn d" id="ok">Cancelar proposta</button><button class="btn" data-fechar>Voltar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/cancelar`, {method: "POST", body: {motivo: $("#m", m).value}}); fechar(); proposta(id); }, "Proposta cancelada"); }));
-  on("#a-fat", () => modal('<h2>Registar fatura</h2><p class="sub">Depois de criares a fatura no Sage, escreve aqui o número dela. A proposta fica registada.</p><div class="f"><label>Número da fatura no Sage</label><input id="rf" maxlength="60"></div><div class="row"><button class="btn p" id="ok">Registar</button><button class="btn" onclick="fechar()">Voltar</button></div>',
+  on("#a-fat", () => modal('<h2>Registar fatura</h2><p class="sub">Depois de criares a fatura no Sage, escreve aqui o número dela. A proposta fica registada.</p><div class="f"><label>Número da fatura no Sage</label><input id="rf" maxlength="60"></div><div class="row"><button class="btn p" id="ok">Registar</button><button class="btn" data-fechar>Voltar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/fatura`, {method: "POST", body: {ref_sage: $("#rf", m).value}}); fechar(); proposta(id); }, "Fatura registada"); }));
   on("#a-resp", () => respostaDialog(id, ultima.id));
-  on("#a-desist", () => modal('<h2>Desistir da alteração</h2><p class="sub">A proposta volta à última versão aprovada. O que foi pedido depois dela fica abandonado.</p><div class="f"><label>Motivo (obrigatório)</label><textarea id="md"></textarea></div><div class="row"><button class="btn p" id="ok">Voltar à versão aprovada</button><button class="btn" onclick="fechar()">Cancelar</button></div>',
+  on("#a-desist", () => modal('<h2>Desistir da alteração</h2><p class="sub">A proposta volta à última versão aprovada. O que foi pedido depois dela fica abandonado.</p><div class="f"><label>Motivo (obrigatório)</label><textarea id="md"></textarea></div><div class="row"><button class="btn p" id="ok">Voltar à versão aprovada</button><button class="btn" data-fechar>Cancelar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/desistir-alteracao`, {method: "POST", body: {motivo: $("#md", m).value}}); fechar(); proposta(id); }, "Alteração abandonada"); }));
   on("#add", () => linhaDialog(id, v.id));
   on("#csv", () => csvDialog(id, v.id, d.linhas));
@@ -281,13 +292,13 @@ async function proposta(id, versao) {
       if (r.revisao !== REV && $("#aviso-rev")) { clearInterval(POLL); $("#aviso-rev").innerHTML = '<div class="card warnbox">Outra pessoa alterou esta versão. <a href="#" id="rec">Recarregar</a> (as tuas alterações por gravar perdem-se).</div>'; $("#rec").onclick = e => { e.preventDefault(); proposta(id, v.id); }; }
     } catch { /* offline: tenta no próximo ciclo */ } }, 8000);
   $$(".ep").forEach(a => { a.onclick = e => { e.preventDefault(); precoDialog(id, a.dataset.l); }; });
-  $$("[data-tarefa]").forEach(b => { b.onclick = () => modal('<h2>Pedir maquete</h2><div class="f"><label>Briefing</label><textarea id="br" placeholder="Descreve a peça, emblema, cores…"></textarea></div><div class="row"><button class="btn p" id="ok">Pedir ao Design</button><button class="btn" onclick="fechar()">Cancelar</button></div>',
+  $$("[data-tarefa]").forEach(b => { b.onclick = () => modal('<h2>Pedir maquete</h2><div class="f"><label>Briefing</label><textarea id="br" placeholder="Descreve a peça, emblema, cores…"></textarea></div><div class="row"><button class="btn p" id="ok">Pedir ao Design</button><button class="btn" data-fechar>Cancelar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/propostas/${id}/design`, {method: "POST", body: {pedido_artigo_id: +b.dataset.tarefa, briefing: $("#br", m).value}}); fechar(); proposta(id); }, "Maquete pedida"); }); });
-  $$("[data-alt]").forEach(b => { b.onclick = () => modal('<h2>Pedir alteração à maquete</h2><div class="f"><label>O que mudar</label><textarea id="mo"></textarea></div><div class="row"><button class="btn p" id="ok">Pedir</button><button class="btn" onclick="fechar()">Cancelar</button></div>',
+  $$("[data-alt]").forEach(b => { b.onclick = () => modal('<h2>Pedir alteração à maquete</h2><div class="f"><label>O que mudar</label><textarea id="mo"></textarea></div><div class="row"><button class="btn p" id="ok">Pedir</button><button class="btn" data-fechar>Cancelar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/design/tarefas/${b.dataset.alt}/alteracao`, {method: "POST", body: {motivo: $("#mo", m).value}}); fechar(); proposta(id); }, "Alteração pedida"); }); });
-  $$("[data-cancela]").forEach(b => { b.onclick = () => modal('<h2>Cancelar o pedido de maquete</h2><p class="sub">As versões já enviadas mantêm a maquete que o cliente viu.</p><div class="f"><label>Motivo (obrigatório)</label><textarea id="mc"></textarea></div><div class="row"><button class="btn d" id="ok">Cancelar pedido</button><button class="btn" onclick="fechar()">Voltar</button></div>',
+  $$("[data-cancela]").forEach(b => { b.onclick = () => modal('<h2>Cancelar o pedido de maquete</h2><p class="sub">As versões já enviadas mantêm a maquete que o cliente viu.</p><div class="f"><label>Motivo (obrigatório)</label><textarea id="mc"></textarea></div><div class="row"><button class="btn d" id="ok">Cancelar pedido</button><button class="btn" data-fechar>Voltar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/design/tarefas/${b.dataset.cancela}/cancelar`, {method: "POST", body: {motivo: $("#mc", m).value}}); fechar(); proposta(id); }, "Pedido cancelado"); }); });
-  $$("[data-troca]").forEach(b => { b.onclick = () => modal('<h2>Trocar o artigo</h2><p class="sub">As linhas deste rascunho passam para o outro artigo novo e o Design recebe um pedido com o mesmo briefing.</p><div class="f"><label>ID do outro pedido de artigo novo</label><input id="pn" inputmode="numeric"></div><p class="small mut">Faz primeiro a pesquisa e o pedido em <a href="#/artigos" onclick="fechar()">Artigos</a>.</p><div class="row"><button class="btn p" id="ok">Trocar</button><button class="btn" onclick="fechar()">Voltar</button></div>',
+  $$("[data-troca]").forEach(b => { b.onclick = () => modal('<h2>Trocar o artigo</h2><p class="sub">As linhas deste rascunho passam para o outro artigo novo e o Design recebe um pedido com o mesmo briefing.</p><div class="f"><label>ID do outro pedido de artigo novo</label><input id="pn" inputmode="numeric"></div><p class="small mut">Faz primeiro a pesquisa e o pedido em <a href="#/artigos" data-fechar>Artigos</a>.</p><div class="row"><button class="btn p" id="ok">Trocar</button><button class="btn" data-fechar>Voltar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { const r = await api(`/design/tarefas/${b.dataset.troca}/trocar-artigo`, {method: "POST", body: {pedido_artigo_id: +$("#pn", m).value, revisao: REV}}); REV = r.revisao; fechar(); proposta(id); }, "Artigo trocado"); }); });
   $$("[data-corrigir]").forEach(b => { b.onclick = () => corrigirDialog(id, v.id, corrigir.find(l => l.pedido_artigo_id === +b.dataset.corrigir)); });
   $$(".dl").forEach(a => { a.onclick = e => { e.preventDefault(); descarregar(a.dataset.h, a.dataset.n); }; });
@@ -297,7 +308,7 @@ async function envioDialog(pid, vid) {
   if (!cs.length) return toast("O cliente não tem contactos: adiciona um antes de enviar", true);
   modal(`<h2>Enviar ao cliente</h2><p class="sub">Vês primeiro o email e o PDF; só sai quando confirmares.</p>
     <div class="f"><label>Destinatário</label><select id="para">${cs.map(c => `<option value="${esc(c.email)}">${esc(c.nome)} · ${esc(c.email)}${c.pode_aprovar ? " (pode aprovar)" : ""}</option>`).join("")}</select></div>
-    <div class="row"><button class="btn p" id="prep">Pré-visualizar</button><button class="btn" onclick="fechar()">Cancelar</button></div><div id="pv"></div>`, m => {
+    <div class="row"><button class="btn p" id="prep">Pré-visualizar</button><button class="btn" data-fechar>Cancelar</button></div><div id="pv"></div>`, m => {
     $("#prep", m).onclick = () => agir(async () => {
       const p = await api(`/versoes/${vid}/envio`, {method: "POST", body: {para: $("#para", m).value}});
       $("#pv", m).innerHTML = `<div class="card" style="margin-top:14px"><div class="small mut">Para</div><div>${esc(p.para)}</div><div class="small mut" style="margin-top:8px">Assunto</div><div><b>${esc(p.assunto)}</b></div>
@@ -318,7 +329,7 @@ function respostaDialog(id, vid) {
     <div class="f"><label>Evidência (trecho do email ou nota)</label><textarea id="ev"></textarea></div>
     <div class="row"><div class="f"><label>Email do remetente</label><input id="em" placeholder="rui@clube.pt"></div><div class="f"><label>Responde ao email (Message-ID)</label><input id="irt" placeholder="vazio = esta versão"></div></div>
     <div class="f"><label>Justificação (se o remetente não tem “pode aprovar”)</label><input id="ju"></div>
-    <div class="row"><button class="btn p" id="ok">Registar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    <div class="row"><button class="btn p" id="ok">Registar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     $("#ok", m).onclick = () => agir(async () => {
       const irt = $("#irt", m).value.trim();
       await api(`/propostas/${id}/resposta`, {method: "POST", body: {tipo: $("#t", m).value, evidencia: $("#ev", m).value,
@@ -327,7 +338,7 @@ function respostaDialog(id, vid) {
 }
 function precoDialog(pid, lid) {
   modal(`<h2>Preço da linha</h2><p class="sub">Fora do teto da tabela é preciso a aprovação de outra pessoa.</p><div class="f"><label>Preço unitário (€)</label><input id="p" inputmode="decimal"></div>
-    <div class="row"><button class="btn p" id="ok">Guardar</button><button class="btn" id="tb">Usar preço de tabela</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    <div class="row"><button class="btn p" id="ok">Guardar</button><button class="btn" id="tb">Usar preço de tabela</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     $("#ok", m).onclick = () => agir(async () => { await api(`/linhas/${lid}/preco`, {method: "POST", body: {preco: $("#p", m).value.replace(",", ".")}}); fechar(); proposta(pid); }, "Preço guardado");
     $("#tb", m).onclick = () => agir(async () => {
       const r = await api(`/linhas/${lid}/preco`, {method: "POST", body: {}});
@@ -341,7 +352,7 @@ function linhaEditDialog(pid, l) {
     <div class="row"><div class="f"><label>Cor (CCCC)</label><input id="cor" class="mono" maxlength="4" value="${esc(l.cor)}"></div>
     <div class="f"><label>Tamanho</label><select id="tam">${optCat("tamanho")}</select></div><div class="f"><label>Quantidade</label><input id="qtd" type="number" min="1" value="${l.qtd}"></div></div>
     <div class="f"><label>Personalizações (NOME:Rui, NUMC:7)</label><input id="pers" value="${esc(persTexto(l.personalizacoes))}"></div>
-    <div class="row"><button class="btn p" id="ok">Guardar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    <div class="row"><button class="btn p" id="ok">Guardar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     $("#tam", m).value = l.tamanho;
     $("#ok", m).onclick = () => agir(async () => {
       const r = await api(`/linhas/${l.id}`, {method: "PATCH", body: {cor: $("#cor", m).value, tamanho: $("#tam", m).value, qtd: +$("#qtd", m).value, personalizacoes: persLer($("#pers", m).value), revisao: REV}});
@@ -356,7 +367,7 @@ function grelhaDialog(pid, vid) {
     <div id="mn" class="f" hidden><label>ID do pedido de artigo novo</label><input id="pa" inputmode="numeric"></div>
     <table id="gr"><tr><th>Cor</th>${tams.map(t => `<th class="num">${esc(t.codigo)}</th>`).join("")}</tr>${linhaCor()}</table>
     <div class="row" style="margin:8px 0"><button class="btn s" id="mais">+ cor</button><div class="f" style="margin:0"><input id="pr" inputmode="decimal" placeholder="Preço unit. (vazio = tabela)"></div></div>
-    <div class="row"><button class="btn p" id="ok">Adicionar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    <div class="row"><button class="btn p" id="ok">Adicionar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     let modo = "e";
     $$(".tab", m).forEach(t => { t.onclick = () => { modo = t.dataset.m; $$(".tab", m).forEach(x => x.classList.toggle("on", x === t)); $("#mx", m).hidden = modo !== "e"; $("#mn", m).hidden = modo !== "n"; }; });
     $("#mais", m).onclick = () => $("#gr", m).insertAdjacentHTML("beforeend", linhaCor());
@@ -376,12 +387,12 @@ function grelhaDialog(pid, vid) {
 function linhaDialog(pid, vid) {
   modal(`<h2>Adicionar linha</h2><div class="tabs"><span class="tab on" data-m="e">Artigo existente</span><span class="tab" data-m="n">Artigo novo</span></div>
     <div id="mx"><div class="f"><label>Código do artigo (15 caracteres, do Sage)</label><input id="sku" class="mono" maxlength="15" placeholder="26LC012COAZBRXL"></div>
-    <p class="small mut">Não sabes o código? Pesquisa em <a href="#/artigos" onclick="fechar()">Artigos</a>.</p></div>
-    <div id="mn" hidden><div class="f"><label>ID do pedido de artigo novo</label><input id="pa" inputmode="numeric"></div><p class="small mut">Faz primeiro a pesquisa e o pedido em <a href="#/artigos" onclick="fechar()">Artigos</a>.</p></div>
+    <p class="small mut">Não sabes o código? Pesquisa em <a href="#/artigos" data-fechar>Artigos</a>.</p></div>
+    <div id="mn" hidden><div class="f"><label>ID do pedido de artigo novo</label><input id="pa" inputmode="numeric"></div><p class="small mut">Faz primeiro a pesquisa e o pedido em <a href="#/artigos" data-fechar>Artigos</a>.</p></div>
     <div class="row"><div class="f"><label>Cor (CCCC)</label><input id="cor" class="mono" maxlength="4" placeholder="AZBR"></div><div class="f"><label>Tamanho</label><select id="tam">${optCat("tamanho")}</select></div>
     <div class="f"><label>Quantidade</label><input id="qtd" type="number" min="1" value="10"></div></div>
     <div class="f"><label>Personalizações (NOME:Rui, NUMC:7 — separadas por vírgula)</label><input id="pers"></div>
-    <div class="row"><button class="btn p" id="ok">Adicionar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    <div class="row"><button class="btn p" id="ok">Adicionar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     let modo = "e";
     $$(".tab", m).forEach(t => { t.onclick = () => { modo = t.dataset.m; $$(".tab", m).forEach(x => x.classList.toggle("on", x === t)); $("#mx", m).hidden = modo !== "e"; $("#mn", m).hidden = modo !== "n"; }; });
     $("#ok", m).onclick = () => agir(async () => {
@@ -414,12 +425,12 @@ function pedidoDialog(r) {
     <div class="f"><label>Descrição</label><input id="d"></div><div class="row"><div class="f"><label>Malha</label><select id="ml2">${optCat("malha", 1)}</select></div><div class="f"><label>Molde (vazio = número novo)</label><select id="mo2">${optCat("molde", 1)}</select></div></div>
     <div class="f"><label>Cores (códigos separados por vírgula)</label><input id="cs" placeholder="AZ,BR"></div>
     ${r.total ? '<div class="f"><label>Motivo de não reutilizar</label><input id="mt"></div>' : ""}
-    <div class="row"><button class="btn p" id="ok">Criar pedido</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    <div class="row"><button class="btn p" id="ok">Criar pedido</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     $("#ok", m).onclick = () => agir(async () => {
       const p = await api("/pedidos-artigo", {method: "POST", body: {pesquisa_id: r.pesquisa_id, descricao: $("#d", m).value, malha: $("#ml2", m).value || null,
         molde: $("#mo2", m).value || null, cores: $("#cs", m).value.split(",").map(s => s.trim().toUpperCase()).filter(Boolean),
         motivo_nao_reutilizar: $("#mt", m) ? $("#mt", m).value : null}});
-      modal(`<h2>Pedido criado</h2><p>ID do pedido: <b class="mono">${p.id}</b>. Usa-o ao adicionar uma linha de “artigo novo” numa proposta.</p><button class="btn p" onclick="fechar()">OK</button>`); }); });
+      modal(`<h2>Pedido criado</h2><p>ID do pedido: <b class="mono">${p.id}</b>. Usa-o ao adicionar uma linha de “artigo novo” numa proposta.</p><button class="btn p" data-fechar>OK</button>`); }); });
 }
 
 // ------------------------------------------------------------ design
@@ -429,7 +440,7 @@ async function design() {
     <div class="card">${ts.length ? `<table><tr><th>Proposta</th><th>Artigo</th><th>Briefing</th><th>Estado</th><th></th></tr>${ts.map(t => `<tr><td><a href="#/propostas/${t.proposta_id}" class="mono">${esc(t.numero)}</a></td><td>${esc(t.artigo)}</td>
       <td class="small">${esc(t.briefing)}</td><td>${pill(t.estado, TAREFA)}</td>
       <td>${eDesign && t.estado === "pedida" ? `<button class="btn s" data-e="${t.id}">Entregar maquete</button>` : ""}</td></tr>`).join("")}</table>` : '<div class="empty">Sem tarefas.</div>'}</div>`;
-  $$("[data-e]").forEach(b => { b.onclick = () => modal('<h2>Entregar maquete</h2><div class="f"><label>Ficheiro (PNG, JPEG ou PDF)</label><input type="file" id="fi" accept="image/png,image/jpeg,application/pdf"></div><div class="row"><button class="btn p" id="ok">Entregar</button><button class="btn" onclick="fechar()">Cancelar</button></div>',
+  $$("[data-e]").forEach(b => { b.onclick = () => modal('<h2>Entregar maquete</h2><div class="f"><label>Ficheiro (PNG, JPEG ou PDF)</label><input type="file" id="fi" accept="image/png,image/jpeg,application/pdf"></div><div class="row"><button class="btn p" id="ok">Entregar</button><button class="btn" data-fechar>Cancelar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => {
       const f = $("#fi", m).files[0]; if (!f) throw new Error("Escolhe um ficheiro");
       const bytes = new Uint8Array(await f.arrayBuffer()); let bin = ""; bytes.forEach(x => { bin += String.fromCharCode(x); });
@@ -448,7 +459,7 @@ async function skus() {
     const a = b.dataset.a, exec = (motivo, tipo) => agir(async () => { await api("/skus/validar", {method: "POST", body: {ids, acao: a, motivo, tipo_erro: tipo}}); fechar(); skus(); }, "Validação registada");
     if (a === "aprovado") return exec(null, null);
     modal(`<h2>${a === "corrigido" ? "Corrigir" : "Rejeitar"} ${ids.length} SKU(s)</h2><div class="f"><label>Tipo de erro</label><select id="te"><option>malha</option><option>cor</option><option>molde</option><option>prefixo</option><option>tamanho</option><option>outro</option></select></div>
-      <div class="f"><label>Motivo</label><textarea id="mo"></textarea></div><div class="row"><button class="btn p" id="ok">Confirmar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => { $("#ok", m).onclick = () => exec($("#mo", m).value, $("#te", m).value); });
+      <div class="f"><label>Motivo</label><textarea id="mo"></textarea></div><div class="row"><button class="btn p" id="ok">Confirmar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => { $("#ok", m).onclick = () => exec($("#mo", m).value, $("#te", m).value); });
   }; });
 }
 
@@ -493,7 +504,7 @@ async function pipeline() {
   if ($("#seg")) $("#seg").onclick = () => { PIPE.pagina++; pipeline(); };
   if ($("#lim")) $("#lim").onclick = () => modal(`<h2>Limiares de espera (horas úteis)</h2><p class="sub">A proposta fica "Atenção" e depois "Parada" ao passar estes limites no estado.</p>
     <table>${lim.map(l => `<tr><td>${esc((ESTADOS[l.estado] || [l.estado])[0])}</td><td><input class="la" data-e="${l.estado}" type="number" step="0.5" value="${l.atencao_h}" style="width:80px"></td><td><input class="lc" data-e="${l.estado}" type="number" step="0.5" value="${l.critico_h}" style="width:80px"></td></tr>`).join("")}</table>
-    <div class="row" style="margin-top:12px"><button class="btn p" id="ok">Guardar</button><button class="btn" onclick="fechar()">Fechar</button></div>`, m => {
+    <div class="row" style="margin-top:12px"><button class="btn p" id="ok">Guardar</button><button class="btn" data-fechar>Fechar</button></div>`, m => {
     $("#ok", m).onclick = () => agir(async () => {
       for (const a of $$(".la", m)) { const c = $(`.lc[data-e="${a.dataset.e}"]`, m);
         if (+a.value !== lim.find(l => l.estado === a.dataset.e).atencao_h || +c.value !== lim.find(l => l.estado === a.dataset.e).critico_h)
@@ -520,10 +531,10 @@ async function catalogosAdmin() {
     ${CATSEL === "tamanho" ? `<div class="f"><label>Ordem</label><input id="or" type="number" value="${v ? v.ordem : ""}"></div>` : ""}
     ${CATSEL === "malha" ? `<div class="f"><label>Processo padrão</label><select id="pp">${proc.map(p => `<option ${v && v.processo_padrao === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>` : ""}`;
   const corpo = m => ({nome: $("#nm", m).value, ...($("#or", m) ? {ordem: +$("#or", m).value} : {}), ...($("#pp", m) ? {processo_padrao: $("#pp", m).value} : {})});
-  $("#novo").onclick = () => modal(`<h2>Novo valor · ${CATS.find(c => c[0] === CATSEL)[1]}</h2>${form(null)}<div class="row"><button class="btn p" id="ok">Criar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+  $("#novo").onclick = () => modal(`<h2>Novo valor · ${CATS.find(c => c[0] === CATSEL)[1]}</h2>${form(null)}<div class="row"><button class="btn p" id="ok">Criar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     $("#ok", m).onclick = () => agir(async () => { await api("/manutencao/catalogos/" + CATSEL, {method: "POST", body: {codigo: $("#cd", m).value, ...corpo(m)}}); fechar(); catalogosAdmin(); }, "Valor criado"); });
   $$("[data-ed]").forEach(b => { b.onclick = () => { const v = vs.find(x => x.codigo === b.dataset.ed);
-    modal(`<h2>Editar ${esc(v.codigo)}</h2>${form(v)}<div class="row"><button class="btn p" id="ok">Guardar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    modal(`<h2>Editar ${esc(v.codigo)}</h2>${form(v)}<div class="row"><button class="btn p" id="ok">Guardar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
       $("#ok", m).onclick = () => agir(async () => { await api(`/manutencao/catalogos/${CATSEL}/${v.codigo}`, {method: "PATCH", body: corpo(m)}); fechar(); catalogosAdmin(); }, "Guardado"); }); }; });
 }
 
@@ -542,7 +553,7 @@ async function clientesPrefixos() {
     const c = cs.find(x => x.id === +b.dataset.px); let sel = [...c.prefixos];
     modal(`<h2>Prefixos de ${esc(c.nome)}</h2><div id="pxs" style="margin-bottom:10px"></div>
       <div class="f"><label>Acrescentar</label><select id="pxa">${optCat("prefixo", 1)}</select></div><p class="small mut">Os prefixos criam-se em Catálogos.</p>
-      <div class="row"><button class="btn p" id="ok">Gravar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+      <div class="row"><button class="btn p" id="ok">Gravar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
       const mostrar = () => {
         $("#pxs", m).innerHTML = sel.map(p => `<span class="pill">${esc(p)} <a href="#" data-tira="${esc(p)}" title="Retirar ${esc(p)}">×</a></span>`).join(" ") || '<span class="mut">sem prefixo</span>';
         $$("[data-tira]", m).forEach(a => { a.onclick = e => { e.preventDefault(); sel = sel.filter(p => p !== a.dataset.tira); mostrar(); }; }); };
@@ -554,27 +565,27 @@ async function clientesPrefixos() {
 // ------------------------------------------------------------ alertas (PE-126)
 async function alertasPagina() {
   const as = await api("/alertas");
-  $("#main").innerHTML = `<h1>Alertas</h1><p class="sub">Fila parada, credenciais a expirar, erros, notificações falhadas ou paradas, caixas por ler e orçamento do LLM. O mesmo estado está em /metrics (lacatoni_alertas_ativos).</p>
+  $("#main").innerHTML = `<h1>Alertas</h1><p class="sub">Worker ou fila parados, credenciais a expirar, erros, notificações falhadas ou paradas, caixas por ler e orçamento do LLM. O mesmo estado está em /metrics (lacatoni_alertas_ativos).</p>
     <div class="card">${as.length ? as.map(a => `<div style="margin-bottom:8px"><span class="pill ${a.gravidade === "critico" ? "bad" : "warn"}">${a.gravidade === "critico" ? "Crítico" : "Aviso"}</span> ${esc(a.mensagem)}</div>`).join("") : '<div class="empty">Tudo normal.</div>'}</div>`;
 }
 
 // ------------------------------------------------------------ utilizadores
 const PAPEIS = [["comercial", "Comercial"], ["design", "Design"], ["validador_sku", "Validador de SKU"], ["planeamento", "Planeamento"], ["producao", "Produção"], ["administracao", "Administração"]];
 async function utilizadores() {
-  const us = await api("/utilizadores"), nomePapel = Object.fromEntries(PAPEIS);
+  const [us, pref] = await Promise.all([api("/utilizadores"), api("/preferencias")]), nomePapel = Object.fromEntries(PAPEIS);
   $("#main").innerHTML = `<div class="top"><div><h1>Utilizadores</h1><p class="sub">Quem entra na app e o que pode fazer. Ninguém se apaga: desativa-se.</p></div><button class="btn p" id="novo">+ Novo utilizador</button></div>
     <div class="card"><table><tr><th>Nome</th><th>Email</th><th>Papéis</th><th></th></tr>
     ${us.map(u => `<tr style="${u.ativo ? "" : "opacity:.5"}"><td>${esc(u.nome)}</td><td class="mono small">${esc(u.email)}</td><td>${u.papeis.map(p => `<span class="pill mut">${esc(nomePapel[p] || p)}</span>`).join(" ") || '<span class="mut">sem papel</span>'}
       ${u.senha ? "" : ' <span class="pill warn">sem palavra-passe</span>'}${u.papeis.includes("administracao") ? (u.dois_fatores ? ' <span class="pill ok">2FA</span>' : ' <span class="pill mut">2FA por configurar</span>') : ""}</td>
-      <td class="num nowrap"><button class="btn s" data-eu="${u.id}">Editar</button> <button class="btn s" data-cv="${u.id}">Link de acesso</button>${u.dois_fatores ? ` <button class="btn s" data-r2="${u.id}">Repor 2FA</button>` : ""}${u.id === +ME.id ? "" : ` <button class="btn s ${u.ativo ? "d" : ""}" data-au="${u.id}">${u.ativo ? "Desativar" : "Reativar"}</button>`}</td></tr>`).join("")}</table></div>`;
+      <td class="num nowrap"><button class="btn s" data-eu="${u.id}">Editar</button> <button class="btn s" data-cv="${u.id}">Link de acesso</button>${pref.email_disponivel && u.ativo ? ` <button class="btn s" data-ce="${u.id}">Enviar por email</button>` : ""}${u.dois_fatores ? ` <button class="btn s" data-r2="${u.id}">Repor 2FA</button>` : ""}${u.id === +ME.id ? "" : ` <button class="btn s ${u.ativo ? "d" : ""}" data-au="${u.id}">${u.ativo ? "Desativar" : "Reativar"}</button>`}</td></tr>`).join("")}</table></div>`;
   const mostrarLink = (nome, token) => modal(`<h2>Link de acesso</h2><p class="small">Envia este link a ${esc(nome)}, por exemplo por WhatsApp. Serve uma vez, durante 72 horas, para definir a palavra-passe. Um link novo anula o anterior.</p>
-    <input id="link" readonly value="${esc(location.origin + "/#/definir/" + token)}"><div class="row" style="margin-top:12px"><button class="btn p" id="copiar">Copiar</button><button class="btn" onclick="fechar()">Fechar</button></div>`,
+    <input id="link" readonly value="${esc(location.origin + "/#/definir/" + token)}"><div class="row" style="margin-top:12px"><button class="btn p" id="copiar">Copiar</button><button class="btn" data-fechar>Fechar</button></div>`,
     m => { $("#link", m).select(); $("#copiar", m).onclick = () => navigator.clipboard.writeText($("#link", m).value).then(() => toast("Copiado")); });
   const form = u => modal(`<h2>${u ? "Editar utilizador" : "Novo utilizador"}</h2>
     <div class="f"><label>Nome</label><input id="un" value="${u ? esc(u.nome) : ""}" maxlength="120"></div>
     <div class="f"><label>Email</label><input id="ue" type="email" value="${u ? esc(u.email) : ""}" ${u ? "disabled" : ""}></div>
     <div class="f"><label>Papéis</label>${PAPEIS.map(([k, n]) => `<label class="row"><input type="checkbox" class="up" value="${k}" style="width:auto" ${u && u.papeis.includes(k) ? "checked" : ""}> ${n}</label>`).join("")}</div>
-    <div class="row"><button class="btn p" id="ok">Gravar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`,
+    <div class="row"><button class="btn p" id="ok">Gravar</button><button class="btn" data-fechar>Cancelar</button></div>`,
   m => { $("#ok", m).onclick = () => agir(async () => {
     const body = {nome: $("#un", m).value, papeis: $$(".up", m).filter(c => c.checked).map(c => c.value)};
     if (u) await api(`/utilizadores/${u.id}`, {method: "PATCH", body});
@@ -584,6 +595,10 @@ async function utilizadores() {
   $$("[data-eu]").forEach(b => { b.onclick = () => form(us.find(u => u.id === +b.dataset.eu)); });
   $$("[data-cv]").forEach(b => { b.onclick = () => agir(async () => {
     const u = us.find(x => x.id === +b.dataset.cv), r = await api(`/utilizadores/${u.id}/convite`, {method: "POST"}); mostrarLink(u.nome, r.convite); }); });
+  $$("[data-ce]").forEach(b => { b.onclick = () => agir(async () => {
+    const u = us.find(x => x.id === +b.dataset.ce);
+    if (!confirm(`Enviar um link de acesso novo para ${u.email}? O link anterior deixa de servir.`)) return;
+    const r = await api(`/utilizadores/${u.id}/convite/email`, {method: "POST"}); toast(`Link enviado para ${r.enviado_para}`); }); });
   $$("[data-r2]").forEach(b => { b.onclick = () => agir(async () => {
     const u = us.find(x => x.id === +b.dataset.r2);
     if (!confirm(`Repor a app autenticadora de ${u.nome}? Terá de a configurar no próximo login.`)) return;

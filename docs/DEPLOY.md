@@ -90,13 +90,13 @@ A ligação usa a mesma conta dos outros projetos (`sa`), que pode escrever em t
 O login é próprio ([ADR-0005](adr/0005-login-proprio.md)): email e palavra-passe, e app autenticadora para a administração.
 
 1. Criar o ficheiro `segundo_fator_key` na pasta de segredos com pelo menos 32 caracteres aleatórios (por exemplo `python -c "import secrets; print(secrets.token_urlsafe(32))"`). Guardar uma cópia no cofre: perdê-la obriga a administração a configurar o 2FA de novo.
-2. Pôr a app atrás de um proxy com TLS. Em produção o cookie de sessão só segue por HTTPS; noutro ambiente com HTTPS, definir `LACATONI_HTTPS=1`.
+2. Pôr a app atrás de um proxy com TLS, que tem de enviar o `X-Forwarded-For`. A app só o aceita da rede do Docker (`172.16.0.0/12`); se o proxy chegar de outro endereço, definir `PROXY_CONFIADO`. Sem isto, o limite de tentativas de login conta a empresa inteira como uma só pessoa. Em produção o cookie de sessão só segue por HTTPS; noutro ambiente com HTTPS, definir `LACATONI_HTTPS=1`.
 3. Criar o **primeiro administrador**. O comando mostra um link de uso único, válido 72 h:
    ```bash
    docker compose -f deploy/docker-compose.prod.yml run --rm app python -m lacatoni_ops.platform.utilizadores --admin EMAIL "NOME"
    ```
 4. Abrir o link (trocar `<endereço da app>` pelo endereço real), escolher a palavra-passe e entrar. No primeiro login, adicionar a conta na app autenticadora, confirmar com um código e **guardar os 10 códigos de recuperação** fora do telemóvel.
-5. Os outros utilizadores criam-se na página Utilizadores: a app mostra o link para entregar a cada pessoa (por mensagem direta, nunca num grupo).
+5. Os outros utilizadores criam-se na página Utilizadores: a app mostra o link para entregar a cada pessoa (por mensagem direta, nunca num grupo). Com o correio ligado (secção 4), há também "Enviar por email".
 6. Confirmar que um email que não foi criado na app é recusado e que, depois de 5 palavras-passe erradas, a conta fica bloqueada 15 minutos.
 
 Esqueceu-se da palavra-passe: a administração gera um link novo ("Link de acesso"). Perdeu o telemóvel sem códigos de recuperação: outro administrador carrega em "Repor 2FA" ou, se não houver outro, `--repor-2fa EMAIL` no servidor.
@@ -106,9 +106,10 @@ Esqueceu-se da palavra-passe: a administração gera um link novo ("Link de aces
 O email é um servidor próprio. Pedir ao responsável: o servidor e as portas (IMAP 993, SMTP 587 com STARTTLS), a
 caixa de onde a app envia e as que lê, e uma senha **só para a app** em cada caixa (se o servidor o permitir).
 
-1. No servidor da app, as variáveis `LACATONI_IMAP_HOST`, `LACATONI_SMTP_HOST` e `LACATONI_EMAIL_REMETENTE` (ver
-   `.env.example`). A senha vai num ficheiro fora do Git, indicado em `LACATONI_EMAIL_SENHA_FILE` (ou uma por caixa:
-   `LACATONI_EMAIL_SENHA_<CAIXA>_FILE`).
+1. No servidor da app, as variáveis `LACATONI_IMAP_HOST`, `LACATONI_SMTP_HOST`, `LACATONI_EMAIL_REMETENTE` e
+   `LACATONI_URL_PUBLICA` (o endereço https da app, para os links nos emails). O compose de produção passa-as à app e
+   ao worker. A senha vai no ficheiro `email_senha` da pasta de segredos, que tem de existir mesmo vazio (ou uma por
+   caixa: `LACATONI_EMAIL_SENHA_<CAIXA>_FILE`, a acrescentar ao compose).
 2. A leitura é só de leitura (não marca nada como lido) e começa nas caixas registadas na app.
 3. Está feito quando um envio de teste chega a uma caixa externa e a resposta aparece na triagem.
 
@@ -116,10 +117,11 @@ Sem `LACATONI_SMTP_HOST`, em produção a app recusa enviar em vez de fingir que
 
 ## 5. Escritor de artigos no Sage (ADR-0006)
 
-Só depois do diagnóstico (1.1), numa **cópia** da base do Sage, e com a flag `sage.escrita` ligada pela
-administração.
+Só depois do diagnóstico (1.1), numa **cópia** da base do Sage, e com a flag `sage.escrita` ligada pelo
+**superadmin** (`python -m lacatoni_ops.platform.flags --ligar sage.escrita --autor EMAIL`). Esse papel ainda não existe:
+até ser criado, o comando recusa toda a gente. O diagnóstico tem de dizer que `ARTIGOS.CODIGO` é único; se não for, não ligar.
 
-1. Na página de administração da Bridge, autorizar um dispositivo "escritor" e guardar o token num ficheiro fora do
+1. Na página **Sage** (administração), autorizar um dispositivo "escritor" e guardar o token num ficheiro fora do
    Git (por exemplo `C:\segredos\escritor-token`). O escritor roda-o sozinho de 24 em 24 horas e grava-o ali.
 2. Variáveis de ambiente na máquina da Lacatoni: `LACATONI_BRIDGE_URL` (https), `SAGE_ESCRITOR_TOKEN_FILE` e
    `SAGE_ARTIGOS_COLUNAS` (as colunas obrigatórias de `ARTIGOS` que o diagnóstico mostrou, com os valores a usar).
@@ -130,6 +132,8 @@ administração.
 O escritor só cria artigos. As faturas cria-as uma pessoa no Sage e regista-as na proposta (opção A).
 
 ## Resto da instalação
+- O que fazer quando algo falha: [runbook de incidentes](runbooks/PE-214-incidentes.md).
+- Teste de carga, numa base vazia: `scripts/carga.py`.
 - Entrega, observabilidade, segredos e worker: [runbook de operação](runbooks/PE-125-126-127-operacao.md).
 - Arranque do piloto com os comerciais: [runbook PE-124](runbooks/PE-124-adocao.md).
 - Backup e restauro: [runbook PE-212](runbooks/PE-212-backup-restauro.md).

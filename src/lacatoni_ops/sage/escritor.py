@@ -15,6 +15,7 @@ do KMS. O `payload_hash` verifica-se."""
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib
 import json
 import os
@@ -22,6 +23,7 @@ import re
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -81,12 +83,22 @@ class ApiHTTP:
                 return r.status, json.loads(dados) if dados else None
         except urllib.error.HTTPError as e:
             return e.code, None
+        except (http.client.HTTPException, ValueError) as e:      # resposta cortada a meio, ou que não é JSON
+            raise SageError(f"resposta da app ilegível ({type(e).__name__})") from None
 
 
 class _Falha(Exception):
     def __init__(self, classe: str, mensagem: str) -> None:
         super().__init__(mensagem)
         self.classe = classe
+
+
+def _largar(ligacao: Any) -> None:
+    """ROLLBACK e fecho. Com a ligação já caída também falham, e isso não pode esconder a causa nem parar o
+    escritor: o servidor desfaz sozinho uma transação cuja ligação acabou."""
+    for passo in (ligacao.rollback, ligacao.close):
+        with suppress(Exception):
+            passo()
 
 
 def _hash(payload: Any) -> str:
@@ -121,7 +133,6 @@ class Escritor:
                 cur = ligacao.cursor()
                 existente = self._nome_no_sage(cur, codigo)
                 if existente is not None:
-                    ligacao.rollback()
                     if existente != nome:
                         raise _Falha("definitivo", f"o código {codigo} já existe no Sage com outro nome: {existente}")
                     return
@@ -129,24 +140,27 @@ class Escritor:
             except _Falha:
                 raise
             except Exception as exc:  # noqa: BLE001 - antes do COMMIT nada ficou escrito
-                ligacao.rollback()
                 raise _Falha("transitorio", f"o Sage recusou ({type(exc).__name__})") from None
             try:
                 ligacao.commit()
             except Exception as exc:  # noqa: BLE001 - o COMMIT pode ter chegado: só a leitura diz
                 raise _Falha("resultado_desconhecido", f"a ligação caiu no COMMIT ({type(exc).__name__})") from None
         finally:
-            ligacao.close()
+            _largar(ligacao)
 
     def ler_artigos(self, codigos: list[str]) -> tuple[list[str], list[str]]:
         """(encontrados, não encontrados) no Sage."""
-        ligacao = self.abrir()
         try:
-            cur = ligacao.cursor()
-            encontrados = [c for c in codigos if self._nome_no_sage(cur, c) is not None]
-            ligacao.rollback()
-        finally:
-            ligacao.close()
+            ligacao = self.abrir()
+            try:
+                cur = ligacao.cursor()
+                encontrados = [c for c in codigos if self._nome_no_sage(cur, c) is not None]
+            finally:
+                _largar(ligacao)
+        except SageError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - o erro do controlador ODBC não é um OSError
+            raise SageError(f"não foi possível ler os artigos no Sage ({type(exc).__name__})") from None
         return encontrados, [c for c in codigos if c not in encontrados]
 
     # ------------------------------------------------------------ API

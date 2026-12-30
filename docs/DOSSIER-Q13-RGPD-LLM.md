@@ -34,6 +34,7 @@ ser aceite por quem responde pelo tratamento, com as condições mínimas da sec
 | API de um fornecedor com região UE e DPA (ex.: Claude via nuvem com região UE, Azure OpenAI UE) | Qualidade, sem hardware | Região efetiva, cláusula de não treino, retenção zero, subcontratantes ulteriores |
 | Modelo local/auto-alojado | Dados não saem da Lacatoni | Hardware (o servidor atual não tem GPU), qualidade em português, manutenção |
 | Híbrido: regras e CSV sem LLM; LLM só para intenção | Menos dados enviados | Já previsto (pré-filtro por regras) |
+| Gemini API, plano gratuito (em uso desde 2026-12-30, **só com emails inventados**) | Sem custos | **Não serve para emails de clientes:** os termos pedem que não se enviem dados pessoais e exigem o plano pago para disponibilizar a app a utilizadores na UE ([termos](https://ai.google.dev/gemini-api/terms)) |
 
 A porta `InterpretadorMensagens` permite trocar de opção sem mexer no domínio.
 

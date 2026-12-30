@@ -1,8 +1,8 @@
 // Dados do painel de acompanhamento. Atualizar à mão no fim de cada lote (ou gerar a partir do CI).
 // estado: feito | parcial | pendente | bloqueado
 window.ESTADO = {
-  atualizado: "2026-12-23",
-  testes: 1313, cobertura: 93, migracoes: 27,
+  atualizado: "2026-12-28",
+  testes: 1428, cobertura: 95, migracoes: 28,
   tickets: [
     // S1
     ["S1 · Fundações", "PE-001", "Medir baselines dos KPIs no pico", "bloqueado", "Precisa da leitura do Sage e do pico (dez–jan)."],
@@ -35,7 +35,7 @@ window.ESTADO = {
     ["F1 · Propostas", "PE-114", "Gerador de SKU", "feito", "10 000 casos de propriedades; reutiliza vs colide; a administração define os prefixos de cada cliente."],
     ["F1 · Propostas", "PE-115", "Guardrail de aprovação de SKUs", "feito", "Segregação, KN4, duas pessoas para desligar; um SKU rejeitado é anulado, o comercial é avisado e gera-se outro."],
     ["F1 · Propostas", "PE-116", "Validação de personalizações", "feito", "NOME/NUMC contra quantidades."],
-    ["F1 · Propostas", "PE-117", "Canais e notificações", "parcial", "Portas, outbox, worker periódico com espera crescente, canal in-app e canal de email (SMTP/IMAP); falta ligá-lo ao servidor."],
+    ["F1 · Propostas", "PE-117", "Canais e notificações", "parcial", "Portas, outbox, worker periódico com espera crescente, canal in-app, avisos e link de acesso por email (SMTP); falta ligar ao servidor."],
     ["F1 · Propostas", "PE-118", "Instrumentação e painel de KPIs", "parcial", "Página de indicadores e baselines: KN2, KN4, KN7, KN8, KN9, KP4 (verificado todos os dias), KI3R, KI7, KI8, KS3, KS4, KS5, KS6, KS7; faltam os que leem o Sage e os do LLM."],
     ["F1 · Propostas", "PE-119", "Calendário útil", "feito", "Feriados, fim de semana, hora de Lisboa."],
     ["F1 · Propostas", "PE-120", "Exportação Excel para o Sage", "bloqueado", "Depende do PE-005."],
@@ -51,7 +51,11 @@ window.ESTADO = {
     ["F2 · Sage 100c", "PE-201", "Fila de comandos para o Sage", "parcial", "Feita e desligada; os comandos nascem quando a produção acaba (ADR-0006), só artigos por omissão. Falta quem assine os comandos."],
     ["F2 · Sage 100c", "PE-210", "Produção (primeira versão)", "parcial", "Encomenda por proposta aprovada, carteira por área, transferes, reversão, fila e pronta a faturar. Falta comparar com a app de produção atual (Q12)."],
     ["F2 · Sage 100c", "PE-202", "API da Bridge", "parcial", "Feita e testada com uma Bridge falsa; faltam o certificado do dispositivo e os testes em C#."],
-    ["F2 · Sage 100c", "PE-203…216", "Bridge, handlers, confirmação, cutover", "bloqueado", "Depende da empresa de testes do Sage."],
+    ["F2 · Sage 100c", "PE-208", "Erros e reprocessamento", "parcial", "Página Sage: causa e repetição auditada dos artigos falhados."],
+    ["F2 · Sage 100c", "PE-211", "Testes de falha do escritor", "parcial", "Matriz de falhas e 200 execuções aleatórias contra um Sage falso, sem duplicados; falta a empresa de testes."],
+    ["F2 · Sage 100c", "PE-214", "Runbooks, dono e plantão", "parcial", "Runbooks escritos; faltam o dono, o plantão e quem os ensaie."],
+    ["F2 · Sage 100c", "PE-215", "Auditoria e carga", "parcial", "Feitas em desenvolvimento, com os problemas encontrados corrigidos; repetir no servidor."],
+    ["F2 · Sage 100c", "PE-203…216", "Resto do Sage: confirmação, cutover e segurança", "bloqueado", "Depende da empresa de testes do Sage."],
     ["F3 · LLM em shadow", "PE-301", "Ingestão de N caixas", "parcial", "Adaptador IMAP feito (só leitura, por UID); falta medir com caixas reais."],
     ["F3 · LLM em shadow", "PE-302", "Correlação mensagem → proposta", "parcial", "Cabeçalhos, token e thread; KI7 por medir no golden set."],
     ["F3 · LLM em shadow", "PE-303", "Triagem", "feito", "Criar, associar ou descartar com motivo; correção regista o erro."],
@@ -67,7 +71,8 @@ window.ESTADO = {
     ["F3 · LLM em shadow", "PE-313", "Revisão RGPD (D16)", "bloqueado", "Q13: responsável pelo tratamento e fornecedor."],
     ["F3 · LLM em shadow", "PE-314", "Conjunto adversarial e veto", "feito", "Vocabulário fechado; negativos sintéticos; recall medido."],
     ["F3 · LLM em shadow", "PE-315", "Autenticação do remetente", "feito", "Sem remetente autenticado não há aprovação; confirmar no M365 real."],
-    ["F4 · LLM assistido", "PE-401…405", "Revisão e aplicação de sugestões", "bloqueado", "Depende da F3."],
+    ["F4 · LLM assistido", "PE-401…404", "Revisão e aplicação de sugestões", "parcial", "Ecrã de revisão, aplicação, resposta e registo das correções, com o interpretador falso e desligado por omissão. Falta o fornecedor (Q13) e o shadow."],
+    ["F4 · LLM assistido", "PE-405", "Ativação gradual", "bloqueado", "Depende do shadow (PE-310)."],
     ["F5 · Autonomia", "PE-501", "Canal in-app entre equipas", "feito", "Avisos na app e preferência por pessoa; ainda não há adaptador de email."],
     ["F5 · Autonomia", "PE-502…503", "Desligar guardrail, webhooks", "bloqueado", "Depende das fases anteriores."]
   ],

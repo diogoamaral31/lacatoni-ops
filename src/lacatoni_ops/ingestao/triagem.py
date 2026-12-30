@@ -2,12 +2,13 @@
 só é visível ao dono. As sugestões usam só o histórico do cliente sugerido (C05)."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
 import psycopg
 
-from lacatoni_ops.comercial import criar_proposta, criar_versao, resolver_versao, sugerir_clientes_por_email
+from lacatoni_ops.comercial import criar_proposta, criar_versao, resolver_versao, sugerir_clientes_por_emails
 from lacatoni_ops.platform import auditoria
 from lacatoni_ops.platform.authz import Acao, Utilizador, exigir, exigir_dono
 
@@ -33,14 +34,26 @@ class ItemTriagem:
     anexos: tuple[tuple[str, str], ...]          # (nome, aviso)
 
 
-def _sugestoes(conn: psycopg.Connection, autor: Utilizador, remetente: str,
-               sugerida: int | None) -> tuple[tuple[int, ...], tuple[tuple[int, str], ...]]:
-    clientes = tuple(sugerir_clientes_por_email(conn, remetente))
+@dataclass(frozen=True)
+class MensagemVisivel:
+    id: int
+    ref: str
+    remetente: str
+    assunto: str
+    corpo: str
+    recebida_em: datetime
+    autenticada: bool
+    anexos: tuple[str, ...]
+
+
+def mensagens_visiveis(conn: psycopg.Connection, autor: Utilizador, refs: Iterable[str]) -> dict[str, MensagemVisivel]:
+    """As mensagens pedidas que o utilizador pode ver (caixas partilhadas e as suas), por `internet_message_id`."""
     rows = conn.execute(
-        "SELECT id, numero FROM proposta WHERE comercial_id = %s AND cancelada_em IS NULL AND (cliente_id = ANY(%s)"
-        " OR id = %s) ORDER BY (id = %s) DESC NULLS LAST, id DESC LIMIT 10",
-        (autor.id, list(clientes), sugerida, sugerida)).fetchall()
-    return clientes, tuple((int(r[0]), str(r[1])) for r in rows)
+        "SELECT m.id, m.internet_message_id, m.remetente, m.assunto, m.corpo, m.recebida_em, m.autenticada,"  # noqa: S608
+        " coalesce((SELECT array_agg(a.nome ORDER BY a.id) FROM mensagem_anexo a WHERE a.mensagem_id = m.id), '{}')"
+        f" FROM mensagem m WHERE m.internet_message_id = ANY(%s) AND {_VISIVEL}", (list(refs), autor.id)).fetchall()
+    return {str(r[1]): MensagemVisivel(int(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]), r[5], bool(r[6]), tuple(r[7]))
+            for r in rows}
 
 
 def listar_triagem(conn: psycopg.Connection, autor: Utilizador, *, estado: str = "por_triar",
@@ -56,13 +69,23 @@ def listar_triagem(conn: psycopg.Connection, autor: Utilizador, *, estado: str =
         "SELECT m.id, m.remetente, m.assunto, left(m.corpo, 4000), m.recebida_em, m.estado, m.aviso, m.filtro,"  # noqa: S608
         f" m.proposta_id, m.proposta_sugerida_id FROM mensagem m WHERE m.estado = %s AND {_VISIVEL}{so_minhas}"
         " ORDER BY m.id DESC LIMIT %s", args).fetchall()
-    out: list[ItemTriagem] = []
-    for r in rows:
-        clientes, propostas = _sugestoes(conn, autor, r[1], r[9])
-        anexos = tuple((str(a[0]), str(a[1])) for a in conn.execute(
-            "SELECT nome, aviso FROM mensagem_anexo WHERE mensagem_id = %s ORDER BY id", (r[0],)))
-        out.append(ItemTriagem(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], clientes, propostas, anexos))
-    return out
+    clientes = sugerir_clientes_por_emails(conn, {str(r[1]) for r in rows})
+    anexos: dict[int, list[tuple[str, str]]] = {}
+    for mid, nome, aviso in conn.execute("SELECT mensagem_id, nome, aviso FROM mensagem_anexo WHERE mensagem_id = ANY(%s)"
+                                         " ORDER BY id", ([r[0] for r in rows],)):
+        anexos.setdefault(mid, []).append((str(nome), str(aviso)))
+    # as propostas vivas do próprio, da mais recente para a mais antiga; por mensagem, a que a correlação indica vai à frente
+    propostas = conn.execute(
+        "SELECT id, numero, cliente_id FROM proposta WHERE comercial_id = %s AND cancelada_em IS NULL"
+        " AND (cliente_id = ANY(%s) OR id = ANY(%s)) ORDER BY id DESC",
+        (autor.id, sorted({c for cs in clientes.values() for c in cs}), [r[9] for r in rows if r[9]])).fetchall()
+
+    def sugeridas(remetente: str, indicada: int | None) -> tuple[tuple[int, str], ...]:
+        suas = [p for p in propostas if p[0] == indicada or p[2] in clientes[remetente]]
+        suas.sort(key=lambda p: p[0] != indicada)
+        return tuple((int(p[0]), str(p[1])) for p in suas[:10])
+    return [ItemTriagem(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], tuple(clientes[r[1]]), sugeridas(r[1], r[9]),
+                        tuple(anexos.get(r[0], ()))) for r in rows]
 
 
 def _bloquear(conn: psycopg.Connection, mensagem_id: int, autor: Utilizador) -> tuple[str, int | None, str | None]:

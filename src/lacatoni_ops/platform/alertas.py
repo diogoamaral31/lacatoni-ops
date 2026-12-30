@@ -12,6 +12,7 @@ from enum import StrEnum
 import psycopg
 
 FILA_PARADA_MIN = 15          # um job pendente há mais de 15 min sem ser pegado
+WORKER_PARADO_MIN = 15        # um ciclo por minuto; a margem cobre um deploy e uma ingestão grande
 CREDENCIAL_AVISO_DIAS = 30
 CREDENCIAL_CRITICO_DIAS = 7
 ERROS_5XX_LIMITE = 5          # na janela abaixo
@@ -48,6 +49,18 @@ def alertas_da_fila(conn: psycopg.Connection, agora: datetime | None = None) -> 
     for fila, n in falhados:
         out.append(Alerta("jobs_falhados", Gravidade.AVISO, f"fila '{fila}': {n} job(s) falhados", fila))
     return out
+
+
+def registar_batimento(conn: psycopg.Connection) -> None:
+    conn.execute("UPDATE worker_batimento SET em = now()")
+
+
+def alertas_do_worker(conn: psycopg.Connection) -> list[Alerta]:
+    """O worker lê o correio e entrega os avisos: parado, não pode ser ele a avisar. Vê-se aqui e no /metrics."""
+    row = conn.execute("SELECT em AT TIME ZONE 'UTC' FROM worker_batimento WHERE em < now() - %s * interval '1 minute'",
+                       (WORKER_PARADO_MIN,)).fetchone()
+    return [Alerta("worker_parado", Gravidade.CRITICO, f"o worker não termina um ciclo desde {row[0]:%Y-%m-%d %H:%M} UTC:"
+                   " não se lê correio nem se entregam avisos")] if row else []
 
 
 def alertas_de_credenciais(expiram: dict[str, date], hoje: date | None = None) -> list[Alerta]:

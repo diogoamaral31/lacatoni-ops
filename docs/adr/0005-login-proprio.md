@@ -13,8 +13,8 @@
 ## Como funciona
 
 - **Contas novas:** quem cria a conta (a administração na app, ou o comando `--admin` para a primeira) recebe um **link de
-  uso único, válido 72 h**, que entrega à pessoa. É ela que escolhe a palavra-passe. Não há envio por email: o SMTP ainda
-  não está ligado. O mesmo link serve para repor uma palavra-passe esquecida.
+  uso único, válido 72 h**, que entrega à pessoa. É ela que escolhe a palavra-passe. Com o servidor de email ligado e
+  `LACATONI_URL_PUBLICA` definida, a administração também o pode enviar por email (2026-12-28). O mesmo link serve para repor uma palavra-passe esquecida.
 - **Palavras-passe:** scrypt (N=2^15, r=8, p=1) com sal por conta. 12 a 128 caracteres, sem as mais óbvias nem o próprio
   email. Uma palavra-passe nova termina todas as sessões dessa pessoa.
 - **Bloqueio:** 5 falhas por conta ou 30 por IP em 15 minutos recusam novas tentativas (HTTP 429). Uma conta que não
@@ -35,7 +35,6 @@
 
 - A app passa a guardar hashes de palavras-passe: a base e as cópias de segurança são dados sensíveis.
 - Não há "esqueci-me da palavra-passe" automático; pede-se um link novo à administração.
-- Sem QR code no ecrã (não há biblioteca para isso no projeto); o link `otpauth://` abre a app autenticadora no
-  telemóvel e o segredo pode ser escrito à mão.
+- O ecrã mostra um QR code gerado no servidor; o segredo também pode ser escrito à mão.
 - As colunas `entra_oid` da migração 0016 ficam sem uso (as migrações não apagam colunas).
 - A app tem de estar atrás de um proxy com TLS: a palavra-passe passa no pedido de login.

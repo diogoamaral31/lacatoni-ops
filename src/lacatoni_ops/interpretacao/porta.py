@@ -1,5 +1,4 @@
-"""PE-307: porta `InterpretadorMensagens`. O adaptador real depende do fornecedor (Q13, aberta):
-só existe o falso. Um adaptador devolve texto; o serviço é que o valida contra o contrato."""
+"""PE-307: porta `InterpretadorMensagens`. Há dois adaptadores: o falso, daqui, e o do Gemini (`gemini`). Um adaptador devolve texto; o serviço é que o valida contra o contrato."""
 from __future__ import annotations
 
 import threading
@@ -17,11 +16,19 @@ INSTRUCAO = (
 
 
 class FornecedorIndisponivel(Exception):
-    """Transitório (rate limit, indisponibilidade): volta a tentar com backoff."""
+    """Transitório (rate limit, indisponibilidade): volta a tentar com backoff. `esperar_s`: o que o fornecedor pediu."""
+
+    def __init__(self, mensagem: str = "", *, esperar_s: float = 0.0) -> None:
+        super().__init__(mensagem)
+        self.esperar_s = esperar_s
 
 
 class ErroDoFornecedor(Exception):
     """Definitivo (chave, pedido recusado): não volta a tentar."""
+
+
+class QuotaDiariaEsgotada(ErroDoFornecedor):
+    """Não adianta repetir hoje."""
 
 
 @dataclass(frozen=True)

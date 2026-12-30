@@ -19,6 +19,7 @@ from lacatoni_ops.ingestao import FonteCorreio, apagar_mensagens_antigas, ingeri
 from lacatoni_ops.interpretacao import apagar_interpretacoes_antigas
 from lacatoni_ops.kpi import verificar_kp4
 from lacatoni_ops.operacao import alertas_da_operacao
+from lacatoni_ops.platform.alertas import registar_batimento
 from lacatoni_ops.platform.janela import hoje
 from lacatoni_ops.platform.storage import ArmazemObjetos
 from lacatoni_ops.producao import lancar_pendentes
@@ -85,6 +86,7 @@ def ciclo(conn: psycopg.Connection, *, canal: CanalInterno, armazem: ArmazemObje
             except Exception as e:  # noqa: BLE001 - um passo partido não pára os outros
                 LOG.error("passo do worker falhou", extra={"passo": nome}, exc_info=True)
                 r.erros.append(f"{nome}: {type(e).__name__}")
+        registar_batimento(conn)
     finally:
         conn.execute("SELECT pg_advisory_unlock(%s)", (_LOCK,))
     return r

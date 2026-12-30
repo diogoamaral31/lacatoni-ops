@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 from decimal import Decimal
@@ -32,11 +33,14 @@ from lacatoni_ops.comercial import (
 )
 from lacatoni_ops.design import criar_tarefa, entregar_maquete, enviar_versao_com_maquetes
 from lacatoni_ops.ingestao import FonteFalsa, adicionar_caixa, email_falso, ingerir_todas
+from lacatoni_ops.interpretacao import FLAG_ASSISTIDO, InterpretadorFalso, interpretar_ingerida
 from lacatoni_ops.platform.authz import Papel, Utilizador
+from lacatoni_ops.platform.flags import set_flag
 from lacatoni_ops.platform.migrate import migrate
 from lacatoni_ops.platform.storage import armazem_do_ambiente
 from lacatoni_ops.producao import lancar_pendentes
 
+MID_SUGESTAO = "<demo-sugestao@exemplo>"
 PRECOS = """tipo;chave;escalao_qtd;valor;inicio;fim
 pai;26LC012;1;12,50;2026-01-01;2026-12-31
 pai;26LC012;50;11,20;2026-01-01;2026-12-31
@@ -64,7 +68,8 @@ def garantir_base(url: str) -> None:
 
 
 def semear_correio(conn: psycopg.Connection) -> None:
-    """Uma caixa falsa com três emails, lidos pela ingestão a sério, para a triagem ter o que mostrar."""
+    """Uma caixa falsa com três emails por triar e uma resposta à primeira proposta, lidos pela ingestão a sério, para a triagem
+    e as sugestões terem o que mostrar."""
     if conn.execute("SELECT count(*) FROM caixa_email").fetchone() != (0,):
         return
     endereco = "comercial@lacatoni.local"
@@ -78,7 +83,23 @@ def semear_correio(conn: psycopg.Connection) -> None:
             ("geral@outroclube.pt", "Pedido de orçamento", "Queremos 30 polos vermelhos.", []))):
         fonte.entregar(endereco, "INBOX", email_falso(mid=f"<demo{i}@exemplo>", de=de, assunto=assunto, corpo=corpo,
                                                       anexos=anexos))
+    fonte.entregar(endereco, "INBOX", email_falso(
+        mid=MID_SUGESTAO, de="rui@leoes.pt", assunto="Re: Proposta de equipamentos", in_reply_to="<seed-p1@lacatoni.local>",
+        corpo="Boa tarde,\n\nOs polos XL passam de 40 para 45. O resto está bem.\n\nRui Mendes"))
     ingerir_todas(conn, fonte=fonte, armazem=armazem_do_ambiente())
+
+
+def semear_sugestao(conn: psycopg.Connection) -> None:
+    """A resposta à primeira proposta, lida pelo interpretador falso, com a revisão ligada. Só em demonstração."""
+    mensagem = conn.execute("SELECT id FROM mensagem WHERE internet_message_id = %s", (MID_SUGESTAO,)).fetchone()
+    if os.environ.get("LACATONI_ENV") not in ("dev", "test") or mensagem is None:
+        return
+    modelo = InterpretadorFalso(json.dumps({
+        "intent": "alteracao", "confianca": 0.92,
+        "operacoes": [{"tipo": "alterar_quantidade", "linha_key": "k0", "quantidade": 45}],
+        "rascunho_resposta": "Boa tarde,\n\nFica registado: 45 polos XL. Envio já a proposta atualizada.\n\nObrigado"}))
+    interpretar_ingerida(conn, mensagem_id=mensagem[0], interpretador=modelo, armazem=armazem_do_ambiente())
+    set_flag(conn, FLAG_ASSISTIDO, True, autor="seed")
 
 
 def main() -> None:
@@ -162,6 +183,7 @@ def main() -> None:
             gerar_skus_da_versao(conn, versao_id=v3, verificacao_sage_ok=True)
             lancar_pendentes(conn)              # as aprovadas e codificadas viram encomendas de produção
         semear_correio(conn)
+        semear_sugestao(conn)
     print("Seed concluído. Utilizadores: Ana/Rui (comercial), Marta (design), Paulo (validador), Nuno (produção), Admin.")
 
 

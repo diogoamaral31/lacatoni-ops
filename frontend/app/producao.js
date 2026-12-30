@@ -52,7 +52,7 @@ async function ordemProducao(id) {
         <td class="num">${m.qtd}</td><td>${esc(m.autor)}</td><td class="small">${esc(m.motivo || "")}</td>
         ${regista ? `<td>${m.qtd > 0 && !m.revertido ? `<button class="btn s" data-r="${m.id}">Reverter</button>` : ""}</td>` : ""}</tr>`).join("")}</table>`
       : '<div class="empty">Ainda nada registado.</div>'}</div>`;
-  $$("[data-r]").forEach(b => b.onclick = () => modal('<h2>Reverter o registo</h2><p class="sub">Fica no histórico, com o motivo. Se as peças já seguiram para a área seguinte, reverte primeiro lá.</p><div class="f"><label>Motivo (obrigatório)</label><textarea id="m"></textarea></div><div class="row"><button class="btn d" id="ok">Reverter</button><button class="btn" onclick="fechar()">Voltar</button></div>',
+  $$("[data-r]").forEach(b => b.onclick = () => modal('<h2>Reverter o registo</h2><p class="sub">Fica no histórico, com o motivo. Se as peças já seguiram para a área seguinte, reverte primeiro lá.</p><div class="f"><label>Motivo (obrigatório)</label><textarea id="m"></textarea></div><div class="row"><button class="btn d" id="ok">Reverter</button><button class="btn" data-fechar>Voltar</button></div>',
     dlg => { $("#ok", dlg).onclick = () => agir(async () => {
       await api(`/producao/movimentos/${b.dataset.r}/reverter`, {method: "POST", body: {motivo: $("#m", dlg).value}}); fechar(); await ordemProducao(id); }, "Revertido"); }));
 }

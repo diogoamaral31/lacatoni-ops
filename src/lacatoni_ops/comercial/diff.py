@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from decimal import Decimal
 from typing import Any
 
@@ -37,6 +37,7 @@ _CAMPOS = tuple(f.name for f in fields(LinhaSnapshot) if f.name != "linha_key")
 class LinhaAlterada:
     linha_key: str
     campos: dict[str, tuple[Any, Any]]   # campo -> (antes, depois)
+    linha: str = field(default="", compare=False)      # como uma pessoa a reconhece: cor e tamanho
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,7 @@ def diff(a: Snapshot, b: Snapshot) -> Diff:
         campos = {c: (getattr(antes, c), getattr(depois, c)) for c in _CAMPOS
                   if getattr(antes, c) != getattr(depois, c)}
         if campos:
-            alteradas.append(LinhaAlterada(k, campos))
+            alteradas.append(LinhaAlterada(k, campos, f"{depois.cor} {depois.tamanho}"))
     return Diff(acrescentadas, removidas, tuple(alteradas))
 
 

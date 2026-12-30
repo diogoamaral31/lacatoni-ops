@@ -212,3 +212,16 @@ def test_old_prompts_and_mail_are_erased_except_the_golden_set(conn: psycopg.Con
     (tmp_path / nova[0][:2] / nova[0]).unlink()
     assert [p.origem for p in restauro.verificar_objetos(conn, tmp_path)] == ["mensagem"]
     assert ana
+
+
+def test_the_recalculation_limit_also_holds_on_a_free_plan(conn: psycopg.Connection) -> None:
+    """Num plano gratuito o custo é sempre 0; o limite por mensagem tem de contar chamadas, não euros."""
+    from lacatoni_ops.interpretacao.custos import OrcamentoEsgotado, reservar
+
+    gratis = PrecoModelo(Decimal(0), Decimal(0))
+    pedir = {"finalidade": "producao", "caixa_id": None, "mensagem_ref": "<g@x>", "modelo": "m", "tokens_entrada": 10,
+             "limites": Limites(recalculos_max=1), "preco": gratis}
+    reservar(conn, **pedir)  # type: ignore[arg-type]
+    reservar(conn, **pedir)  # type: ignore[arg-type]
+    with pytest.raises(OrcamentoEsgotado):
+        reservar(conn, **pedir)  # type: ignore[arg-type]

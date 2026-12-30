@@ -43,6 +43,7 @@ class RespostaCliente:
     remetente_email: str | None = None
     justificacao: str | None = None         # obrigatória se o remetente não "pode aprovar"
     com_alteracoes: bool = False            # "ok, mas mude o 10 para 12" (C02): não é aprovação
+    interpretacao_id: int | None = None     # veio de uma sugestão revista por uma pessoa (PE-402)
 
 
 @dataclass(frozen=True)
@@ -111,11 +112,14 @@ def registar_resposta(conn: psycopg.Connection, *, proposta_id: int, resposta: R
         if tipo == TipoResposta.APROVACAO:
             decidir_versao(conn, versao_id=versao_id, decisao=Decisao.APROVAR, autor=autor, evidencia=completa)
         elif tipo == TipoResposta.ALTERACAO:
-            nova = pedir_alteracao(conn, versao_id=versao_id, autor=autor, evidencia=completa)
+            nova = pedir_alteracao(conn, versao_id=versao_id, autor=autor, evidencia=completa,
+                                   origem="LLM" if resposta.interpretacao_id else "MANUAL",
+                                   interpretacao_id=resposta.interpretacao_id)
         emitir_evento(
             conn, tipo="duvida_registada" if tipo == TipoResposta.DUVIDA else "resposta_registada",
             chave=f"{versao_id}:{tipo.value}:{evidencia[:60]}", proposta_id=proposta_id,
             versao_id=versao_id, autor=autor.id,
             dados={"tipo": tipo.value, "remetente": resposta.remetente_email,
-                   "justificacao": justificacao or None, "nova_versao_id": nova})
+                   "justificacao": justificacao or None, "nova_versao_id": nova,
+                   "interpretacao_id": resposta.interpretacao_id})
         return ResultadoResposta(versao_id, tipo, nova)

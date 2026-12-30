@@ -7,11 +7,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from lacatoni_ops import comunicacao as cm
 from lacatoni_ops.platform import acesso
 from lacatoni_ops.platform import utilizadores as usr
 from lacatoni_ops.platform.authz import Acao, exigir
 
-from .comum import Conn, User
+from .comum import Conn, User, canal_cliente
 
 router = APIRouter(prefix="/api")
 
@@ -40,6 +41,13 @@ def criar(body: NovoUtilizador, conn: Conn, u: User) -> dict[str, int | str]:
 @router.post("/utilizadores/{uid}/convite")
 def convite(uid: int, conn: Conn, u: User) -> dict[str, str]:
     return {"convite": acesso.criar_convite(conn, utilizador_id=uid, autor=u)}
+
+
+@router.post("/utilizadores/{uid}/convite/email")
+def convite_por_email(uid: int, conn: Conn, u: User) -> dict[str, str]:
+    """O link segue para a caixa da pessoa; quem o pede não o vê."""
+    exigir(u, Acao.GERIR_UTILIZADORES)
+    return {"enviado_para": cm.enviar_convite(conn, utilizador_id=uid, autor=u, canal=canal_cliente())}
 
 
 @router.post("/utilizadores/{uid}/repor-2fa", status_code=204)

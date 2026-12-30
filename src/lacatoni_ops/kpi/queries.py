@@ -8,7 +8,7 @@ from datetime import date, datetime
 import psycopg
 
 from lacatoni_ops.catalogo import kn4
-from lacatoni_ops.design import tempo_em_design
+from lacatoni_ops.design import tempos_em_design
 from lacatoni_ops.interpretacao import custo_por_email, recall_aprovacao
 from lacatoni_ops.platform.calendario import horas_uteis_entre, minutos_uteis
 from lacatoni_ops.platform.estatistica import percentil, wilson
@@ -63,14 +63,17 @@ def kn7_lead_time(conn: psycopg.Connection, desde: datetime, ate: datetime) -> M
     cli: list[float] = []
     des: list[float] = []
     com: list[float] = []
+    fim: dict[int, datetime] = {pid: aprovada for pid, _, aprovada in props}
+    no_design = tempos_em_design(conn, fim)
+    no_cliente = dict.fromkeys(fim, 0.0)
+    for pid, enviada, decidida in conn.execute(
+            "SELECT proposta_id, enviada_em, decidida_em FROM proposta_versao WHERE proposta_id = ANY(%s)"
+            " AND enviada_em IS NOT NULL AND decidida_em IS NOT NULL", (list(fim),)):
+        if decidida <= fim[pid]:
+            no_cliente[pid] += horas_uteis_entre(enviada, decidida)
     for pid, inicio, aprovada in props:
         total = horas_uteis_entre(inicio, aprovada)
-        espera_cliente = sum(horas_uteis_entre(e, d) for e, d in conn.execute(
-            "SELECT enviada_em, decidida_em FROM proposta_versao WHERE proposta_id = %s"
-            " AND enviada_em IS NOT NULL AND decidida_em IS NOT NULL AND decidida_em <= %s",
-            (pid, aprovada)))
-        espera_design = sum(tempo_em_design(conn, t, aprovada) for (t,) in conn.execute(
-            "SELECT id FROM design_tarefa WHERE proposta_id = %s", (pid,)))
+        espera_cliente, espera_design = no_cliente[pid], no_design[pid]
         interno = total - espera_cliente
         sem_cliente.append(interno)
         cli.append(espera_cliente)
@@ -141,6 +144,44 @@ def ki3_recall_de_aprovacao(conn: psycopg.Connection, desde: datetime, ate: date
     """Aprovações registadas pelo comercial que a sugestão também leu como aprovação (PE-314)."""
     lidas, total = recall_aprovacao(conn, desde, ate)
     return Medida(total, extra={"taxa": lidas / total if total else None})
+
+
+def ki4_aceites_sem_edicao(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Sugestões aceites tal como vieram sobre as decididas; o gate usa o limite inferior do IC. As mensagens sem
+    nada a fazer não contam: não há o que editar."""
+    aceites, n = conn.execute(
+        "SELECT count(*) FILTER (WHERE sem_edicao), count(*) FROM sugestao_decisao WHERE acao <> 'sem_acao'"
+        " AND decidida_em >= %s AND decidida_em < %s", (desde, ate)).fetchone() or (0, 0)
+    if not n:
+        return Medida(0)
+    lo, hi = wilson(aceites, n)
+    return Medida(n, extra={"taxa": aceites / n, "ic_inferior": lo, "ic_superior": hi})
+
+
+def ki4_tempo_de_revisao(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Minutos desde que o comercial abriu a sugestão até decidir, para as que têm até 10 operações (PE-401)."""
+    rows = conn.execute(
+        "SELECT extract(epoch FROM d.decidida_em - i.aberta_em) / 60 FROM sugestao_decisao d JOIN interpretacao i"
+        " ON i.id = d.interpretacao_id WHERE d.acao = 'alteracao' AND jsonb_array_length(i.sugestao->'operacoes') <= 10"
+        " AND i.aberta_em IS NOT NULL AND d.decidida_em >= %s AND d.decidida_em < %s", (desde, ate)).fetchall()
+    return _medida([float(r[0]) for r in rows])
+
+
+def ki4_respostas_sem_edicao(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """Rascunhos de resposta enviados como o modelo os escreveu (PE-403)."""
+    intactas, n = conn.execute(
+        "SELECT count(*) FILTER (WHERE NOT editada), count(*) FROM sugestao_resposta WHERE estado = 'enviada'"
+        " AND em >= %s AND em < %s", (desde, ate)).fetchone() or (0, 0)
+    return Medida(n, extra={"taxa": intactas / n} if n else None)
+
+
+def ki5_erros_escapados(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:
+    """`n` = sugestões aceites na janela; `valor` = as que tiveram um erro detetado depois."""
+    n, erradas = conn.execute(
+        "SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM sugestao_erro e WHERE e.interpretacao_id ="
+        " d.interpretacao_id)) FROM sugestao_decisao d WHERE acao <> 'rejeitada' AND decidida_em >= %s AND decidida_em < %s",
+        (desde, ate)).fetchone() or (0, 0)
+    return Medida(n, extra={"valor": float(erradas)} if n else None)
 
 
 def ki7_associacao_automatica(conn: psycopg.Connection, desde: datetime, ate: datetime) -> Medida:

@@ -41,6 +41,13 @@ def novo_sku(conn: psycopg.Connection) -> int:
     return int(row[0])
 
 
+def novo_sku_da_variante(conn: psycopg.Connection, cor: str, tamanho: str, artigo: str = "LC012CO", ano: str = "26") -> int:
+    """O SKU de uma cor e tamanho de um artigo (AA + XX+molde+malha + CCCC + TT)."""
+    row = conn.execute("INSERT INTO sku (codigo) VALUES (%s) RETURNING id", (f"{ano}{artigo}{cor}{tamanho}",)).fetchone()
+    assert row
+    return int(row[0])
+
+
 def novo_pedido_artigo(conn: psycopg.Connection) -> int:
     u = novo_utilizador(conn, Papel.COMERCIAL)
     pesq = conn.execute("INSERT INTO pesquisa_artigo (criterios, candidatos, executada_por)"

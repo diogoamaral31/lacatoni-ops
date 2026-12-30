@@ -7,7 +7,8 @@ COPY src ./src
 COPY migrations ./migrations
 COPY frontend ./frontend
 # editável: o código fica em /app/src, por isso migrations/ e frontend/ estão onde o código os espera
-RUN pip install -e . && useradd --system --uid 10001 --no-create-home lacatoni && mkdir -p /app/var/storage \
+# (o pip e o setuptools da imagem base têm falhas conhecidas: atualizam-se primeiro)
+RUN pip install --upgrade pip setuptools && pip install -e . && useradd --system --uid 10001 --no-create-home lacatoni && mkdir -p /app/var/storage \
     && chown -R lacatoni /app/var
 USER lacatoni
 ENV LACATONI_ENV=prod LACATONI_STORAGE_DIR=/app/var/storage

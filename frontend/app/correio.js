@@ -53,7 +53,7 @@ async function triagem() {
     const r = await api(`/triagem/${b.dataset.cr}/proposta`, {method: "POST", body: {cliente_id: cid}});
     location.hash = "#/propostas/" + r.proposta_id; }, "Proposta criada"));
   em("[data-rec]", b => agir(async () => { await api(`/triagem/${b.dataset.rec}/recuperar`, {method: "POST"}); triagem(); }, "Mensagem recuperada"));
-  em("[data-de]", b => modal('<h2>Descartar mensagem</h2><div class="f"><label>Motivo (obrigatório)</label><textarea id="mo"></textarea></div><div class="row"><button class="btn d" id="ok">Descartar</button><button class="btn" onclick="fechar()">Voltar</button></div>',
+  em("[data-de]", b => modal('<h2>Descartar mensagem</h2><div class="f"><label>Motivo (obrigatório)</label><textarea id="mo"></textarea></div><div class="row"><button class="btn d" id="ok">Descartar</button><button class="btn" data-fechar>Voltar</button></div>',
     m => { $("#ok", m).onclick = () => agir(async () => { await api(`/triagem/${b.dataset.de}/descartar`, {method: "POST", body: {motivo: $("#mo", m).value}}); fechar(); triagem(); }, "Mensagem descartada"); }));
 }
 
@@ -69,7 +69,7 @@ function csvDialog(pid, vid, linhas) {
       <datalist id="skus">${skus.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
     <div class="f"><label>…ou pedido de artigo novo (ID)</label><input id="pa" inputmode="numeric" list="peds"><datalist id="peds">${pedidos.map(([i, n]) => `<option value="${i}">${esc(n)}</option>`).join("")}</datalist></div></div>
     <div class="row"><div class="f"><label>Cor para linhas sem cor (CCCC)</label><input id="cp" class="mono" maxlength="4"></div><div class="f" id="fa"></div></div>
-    <div class="row"><button class="btn p" id="pv">Pré-visualizar</button><button class="btn" onclick="fechar()">Cancelar</button></div><div id="res"></div>`, m => {
+    <div class="row"><button class="btn p" id="pv">Pré-visualizar</button><button class="btn" data-fechar>Cancelar</button></div><div id="res"></div>`, m => {
     const cores = {};
     let artigo = null;
     const corpo = async () => {
@@ -114,7 +114,7 @@ async function tamanhosDialog(molde) {
   const [todos, atual] = await Promise.all([api("/manutencao/catalogos/tamanho"), api(`/moldes/${molde}/tamanhos`)]);
   modal(`<h2>Tamanhos do molde ${esc(molde)}</h2><p class="sub">Sem nenhum escolhido, o molde não restringe.</p>
     ${todos.filter(t => t.ativo).map(t => `<label style="display:inline-block;margin-right:14px;font-size:14px;color:var(--ink)"><input type="checkbox" style="width:auto" value="${esc(t.codigo)}" ${atual.tamanhos.includes(t.codigo) ? "checked" : ""}> ${esc(t.nome)} <span class="mut mono small">${esc(t.codigo)}</span></label>`).join("")}
-    <div class="row" style="margin-top:14px"><button class="btn p" id="ok">Guardar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    <div class="row" style="margin-top:14px"><button class="btn p" id="ok">Guardar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     $("#ok", m).onclick = () => agir(async () => {
       await api(`/moldes/${molde}/tamanhos`, {method: "PUT", body: {tamanhos: $$("input:checked", m).map(i => i.value)}}); fechar(); }, "Tamanhos guardados");
   });
@@ -140,7 +140,7 @@ async function kpis() {
     ${pode("gerir_pipeline") ? ` <a href="#" data-bl="${k.id}">definir</a>` : ""}</div></div>`).join("")}</div>
     <div class="card" style="margin-top:16px"><h2>Ainda por medir</h2><table>${faltam.map(f => `<tr><td class="mono">${esc(f.id)}</td><td>${esc(f.nome)}</td><td class="mut small">${esc(f.motivo)}</td></tr>`).join("")}</table></div>`;
   $$("[data-bl]").forEach(a => { a.onclick = e => { e.preventDefault(); modal(`<h2>Baseline de ${esc(a.dataset.bl)}</h2><div class="f"><label>Valor (vazio = não é mensurável)</label><input id="va" inputmode="decimal"></div>
-    <div class="f"><label>Como foi medida (obrigatório)</label><textarea id="no"></textarea></div><div class="row"><button class="btn p" id="ok">Registar</button><button class="btn" onclick="fechar()">Cancelar</button></div>`, m => {
+    <div class="f"><label>Como foi medida (obrigatório)</label><textarea id="no"></textarea></div><div class="row"><button class="btn p" id="ok">Registar</button><button class="btn" data-fechar>Cancelar</button></div>`, m => {
     $("#ok", m).onclick = () => agir(async () => {
       const t = $("#va", m).value.trim().replace(",", "."), n = t === "" ? null : Number(t);
       if (Number.isNaN(n)) throw new Error("O valor tem de ser um número");

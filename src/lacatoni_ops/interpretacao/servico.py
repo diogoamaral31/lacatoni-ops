@@ -3,6 +3,7 @@ qualquer transação; uma falha definitiva deixa "sem sugestão" e não bloqueia
 from __future__ import annotations
 
 import json
+import logging
 import random
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -12,7 +13,7 @@ from typing import Any
 import psycopg
 
 from lacatoni_ops.catalogo import listar_valores
-from lacatoni_ops.comercial import LinhaSnapshot, carregar_snapshot
+from lacatoni_ops.comercial import Conflito, LinhaSnapshot, carregar_snapshot
 from lacatoni_ops.ingestao import LinhaExtraida
 
 from .artigos import verificador_de_artigo
@@ -40,12 +41,14 @@ from .pseudonimos import Pseudonimizador, repor, sem_assinatura
 from .validacao import validar
 from .veto import vetos_de_aprovacao
 
+LOG = logging.getLogger("lacatoni.interpretacao")
 TEXTO_MAX = 20_000
 TENTATIVAS = 4
+ESPERA_MAX_S = 65.0       # os limites por minuto repõem-se em 60 s
 LIMITADOR = LimitadorConcorrencia()
 
 
-class SugestaoObsoleta(Exception):
+class SugestaoObsoleta(Conflito):
     """A versão-base já não é a vigente (C16): a sugestão tem de ser recalculada."""
 
 
@@ -92,14 +95,15 @@ def montar_pedido(base: Mapping[str, LinhaSnapshot], texto: str, extraidas: Sequ
                                json.dumps(esquema()), VERSAO_PROMPT), p
 
 
-def _chamar(interpretador: InterpretadorMensagens, pedido: PedidoInterpretacao,
+def chamar(interpretador: InterpretadorMensagens, pedido: PedidoInterpretacao,
             limitador: LimitadorConcorrencia, dormir: Callable[[float], None]) -> str | RespostaFornecedor:
     for tentativa in range(TENTATIVAS - 1):
         try:
             with limitador:
                 return interpretador.interpretar(pedido)
-        except FornecedorIndisponivel:
-            dormir(2.0 ** tentativa + random.random() / 2)   # noqa: S311 - jitter, não é criptografia
+        except FornecedorIndisponivel as e:
+            espera = max(2.0 ** tentativa, min(e.esperar_s, ESPERA_MAX_S))
+            dormir(espera + random.random() / 2)             # noqa: S311 - jitter, não é criptografia
     with limitador:                                          # última tentativa: a exceção segue
         return interpretador.interpretar(pedido)
 
@@ -115,14 +119,15 @@ def _guardar(conn: psycopg.Connection, *, proposta_id: int, versao: int, ref: st
         " ON CONFLICT (mensagem_ref, versao_base_id, modelo, versao_prompt) DO UPDATE SET estado = EXCLUDED.estado,"
         " motivo = EXCLUDED.motivo, intent = EXCLUDED.intent, confianca = EXCLUDED.confianca,"
         " sugestao = EXCLUDED.sugestao, relatorio = EXCLUDED.relatorio, intent_modelo = EXCLUDED.intent_modelo,"
-        " vetos = EXCLUDED.vetos, apagada_em = NULL RETURNING id",
+        " vetos = EXCLUDED.vetos, apagada_em = NULL WHERE interpretacao.estado NOT IN ('aceite', 'rejeitada')"
+        " RETURNING id",
         (proposta_id, versao, ref, modelo, VERSAO_PROMPT, estado, motivo,
          sugestao["intent"] if sugestao else None, sugestao["confianca"] if sugestao else None,
          json.dumps(sugestao, ensure_ascii=False) if sugestao else None,
          json.dumps(relatorio, ensure_ascii=False) if relatorio else None, intent_modelo,
          json.dumps(list(vetos), ensure_ascii=False))).fetchone()
-    if row is None:
-        raise RuntimeError("falha ao gravar a interpretação")
+    if row is None:             # decidida entretanto: o que a pessoa decidiu não se reescreve
+        raise Conflito("a sugestão desta mensagem já foi decidida")
     return Interpretacao(int(row[0]), estado, motivo, versao, sugestao, relatorio)
 
 
@@ -144,11 +149,12 @@ def interpretar_mensagem(conn: psycopg.Connection, *, proposta_id: int, mensagem
     limites = limites or Limites()
     versao = _vigente(conn, proposta_id)
     feita = conn.execute(
-        "SELECT id, estado, motivo, sugestao, relatorio FROM interpretacao WHERE mensagem_ref = %s"
-        " AND versao_base_id = %s AND modelo = %s AND versao_prompt = %s AND estado = 'pendente'",
-        (mensagem_ref, versao, interpretador.modelo, VERSAO_PROMPT)).fetchone()
-    if feita:       # a mesma mensagem não paga duas chamadas; uma falha volta a tentar
-        return Interpretacao(int(feita[0]), feita[1], feita[2], versao, feita[3], feita[4])
+        "SELECT id, estado, motivo, sugestao, relatorio, versao_base_id FROM interpretacao WHERE mensagem_ref = %s"
+        " AND proposta_id = %s AND (estado IN ('aceite', 'rejeitada') OR (versao_base_id = %s AND modelo = %s"
+        " AND versao_prompt = %s AND estado = 'pendente')) ORDER BY (estado = 'pendente'), id DESC LIMIT 1",
+        (mensagem_ref, proposta_id, versao, interpretador.modelo, VERSAO_PROMPT)).fetchone()
+    if feita:       # a mesma mensagem não paga duas chamadas nem volta depois de decidida; uma falha volta a tentar
+        return Interpretacao(int(feita[0]), feita[1], feita[2], int(feita[5]), feita[3], feita[4])
     base = carregar_snapshot(conn, versao)
     texto = texto[:TEXTO_MAX]
     catalogo = {chave: {v["codigo"]: v["nome"] for v in listar_valores(conn, nome) if v["ativo"]}
@@ -167,9 +173,10 @@ def interpretar_mensagem(conn: psycopg.Connection, *, proposta_id: int, mensagem
     except OrcamentoEsgotado as e:
         return _guardar(conn, **comum, estado="sem_sugestao", motivo=str(e))
     try:
-        resposta = _chamar(interpretador, pedido, limitador or LIMITADOR, dormir)
+        resposta = chamar(interpretador, pedido, limitador or LIMITADOR, dormir)
     except (FornecedorIndisponivel, ErroDoFornecedor) as e:
         acertar(conn, uso, 0, 0, preco)
+        LOG.warning("o LLM não respondeu", extra={"motivo": f"{type(e).__name__}: {e}"[:200]})
         return _guardar(conn, **comum, estado="sem_sugestao", motivo=f"fornecedor: {type(e).__name__}")
     if isinstance(resposta, RespostaFornecedor):
         acertar(conn, uso, resposta.tokens_entrada, resposta.tokens_saida, preco)

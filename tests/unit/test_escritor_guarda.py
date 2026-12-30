@@ -86,3 +86,28 @@ def test_the_command_line_runs_one_cycle(capsys: pytest.CaptureFixture[str]) -> 
     assert "1 confirmado(s), 1 falhado(s)" in capsys.readouterr().out
     assert correr(["--escrever", "--uma-vez"], env={}) == 1                    # sem configuração não arranca
     assert "LACATONI_BRIDGE_URL" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("corpo", [b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{", b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n<html>"])
+def test_a_broken_answer_from_the_app_is_an_error_the_writer_survives(corpo: bytes) -> None:
+    import socket
+    import threading
+
+    from lacatoni_ops.sage.escritor import ApiHTTP
+    s = socket.create_server(("127.0.0.1", 0))
+
+    def servir() -> None:
+        c, _ = s.accept()
+        recebido = b""
+        while not recebido.endswith(b"{}"):        # com o pedido por ler, o fecho seria um RST em vez da resposta
+            recebido += c.recv(65536)
+        c.sendall(corpo)
+        c.close()
+    t = threading.Thread(target=servir)
+    t.start()
+    try:
+        with pytest.raises(SageError):
+            ApiHTTP(f"http://localhost:{s.getsockname()[1]}", "t", tempo_limite=5).post("/lease")
+    finally:
+        t.join()
+        s.close()

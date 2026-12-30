@@ -29,12 +29,14 @@ from lacatoni_ops import catalogo as cat
 from lacatoni_ops import comercial as com
 from lacatoni_ops import comunicacao as cm
 from lacatoni_ops import design as des
+from lacatoni_ops import interpretacao as inter
 from lacatoni_ops import kpi, sage
 from lacatoni_ops import pipeline as pipe
 from lacatoni_ops.operacao import alertas_da_operacao
 from lacatoni_ops.platform import acesso
 from lacatoni_ops.platform import alertas as alr
 from lacatoni_ops.platform.authz import (
+    VE_TODAS_AS_PROPOSTAS,
     Acao,
     Recusado,
     Utilizador,
@@ -57,13 +59,14 @@ from lacatoni_ops.platform.storage import (
     cabecalhos_descarga,
 )
 
-from . import admin, adocao, auth, bridge, correio
+from . import admin, adocao, auth, bridge, correio, experiencia, sugestoes
 from . import producao as rotas_producao
 from .bridge import com_sage
-from .comum import Conn, User
+from .comum import CANAL_DEV, Conn, User, canal_cliente, diff_json
 from .comum import proposta_ou_404 as _proposta_ou_404
 from .comum import url_da_base as _url
 from .comum import versao_info as _versao_info
+from .protecao import LimiteDoCorpo, cabecalhos_de_seguranca
 
 QTD = Annotated[int, Field(ge=1, le=1_000_000)]
 PRECO = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=4, allow_inf_nan=False)]
@@ -93,7 +96,9 @@ def me(conn: Conn, u: User) -> dict[str, Any]:
     nome = conn.execute("SELECT nome FROM utilizador WHERE id = %s", (u.id,)).fetchone()
     return {"id": u.id, "nome": nome[0] if nome else "", "papeis": sorted(p.value for p in u.papeis),
             "pode": sorted(a.value for a in Acao if pode(u, a)),
-            "guardrail": is_enabled(conn, cat.FLAG_GUARDRAIL)}
+            "guardrail": is_enabled(conn, cat.FLAG_GUARDRAIL),
+            "sugestoes": (ve := pode(u, Acao.EDITAR_PROPOSTA) and inter.assistido_ligado(conn)),
+            "experimentar_llm": ve and experiencia.disponivel()}
 
 
 # ------------------------------------------------------------------ apoio
@@ -133,28 +138,31 @@ def _total(conn: psycopg.Connection, versao_id: int) -> Decimal:
     return Decimal(row[0]) if row else Decimal(0)
 
 
+MAX_LISTA = 300
+
+
 @router.get("/propostas")
 def listar_propostas(conn: Conn, u: User, estado: str | None = None, q: str | None = None) -> list[dict[str, Any]]:
+    """As `MAX_LISTA` mais recentes do que a pessoa pode ver e procurou: o limite vem depois dos filtros."""
     if not pode(u, Acao.VER_PROPOSTA):
         raise Recusado("sem permissão")
-    out: list[dict[str, Any]] = []
     rows = conn.execute(
-        "SELECT p.id, p.numero, c.nome, p.comercial_id, u.nome, p.criada_em, p.versao_vigente_id,"
-        " (SELECT n FROM proposta_versao WHERE id = p.versao_vigente_id) FROM proposta p"
+        "SELECT p.id, p.numero, c.nome, u.nome, p.criada_em, v.id, v.n FROM proposta p"
         " JOIN cliente c ON c.id = p.cliente_id JOIN utilizador u ON u.id = p.comercial_id"
-        " ORDER BY p.id DESC LIMIT 300").fetchall()
-    for pid, numero, cliente, dono, dono_nome, criada, vig, n in rows:
-        if not pode_ver_proposta(u, dono):
-            continue
-        if q and q.lower() not in f"{numero} {cliente}".lower():
-            continue
-        est = des.estado_proposta(conn, pid)
-        if estado and est.value != estado:
-            continue
-        out.append({"id": pid, "numero": numero, "cliente": cliente, "comercial": dono_nome,
-                    "estado": est.value, "versao": n, "total": str(_total(conn, vig)) if vig else "0",
-                    "criada_em": criada.isoformat()})
-    return out
+        " LEFT JOIN proposta_versao v ON v.id = p.versao_vigente_id"
+        " WHERE (%(so)s::bigint IS NULL OR p.comercial_id = %(so)s)"
+        " AND strpos(lower(p.numero || ' ' || c.nome), lower(%(q)s)) > 0"
+        " ORDER BY p.id DESC LIMIT %(n)s",
+        {"so": None if u.papeis & VE_TODAS_AS_PROPOSTAS else u.id, "q": q or "",
+         "n": None if estado else MAX_LISTA}).fetchall()                 # o estado é derivado: filtra-se a seguir
+    estados = des.estados_em_lote(conn, [r[0] for r in rows])
+    if estado:
+        rows = [r for r in rows if estados[r[0]].value == estado][:MAX_LISTA]
+    totais: dict[int, Decimal] = dict(conn.execute("SELECT versao_id, sum(qtd * preco_unit) FROM proposta_linha WHERE versao_id = ANY(%s)"
+                               " GROUP BY versao_id", ([r[5] for r in rows if r[5]],)).fetchall())
+    return [{"id": pid, "numero": numero, "cliente": cliente, "comercial": dono, "estado": estados[pid].value,
+             "versao": n, "total": str(totais.get(vig, 0)), "criada_em": criada.isoformat()}
+            for pid, numero, cliente, dono, criada, vig, n in rows]
 
 
 class NovaProposta(BaseModel):
@@ -192,38 +200,6 @@ def _linhas(conn: psycopg.Connection, versao_id: int) -> list[dict[str, Any]]:
             for r in rows]
 
 
-def _campos_do_diff(conn: psycopg.Connection, campos: dict[str, tuple[Any, Any]]) -> dict[str, list[str]]:
-    """Os ids de artigo novo e de maquete passam a texto que uma pessoa reconhece."""
-    def artigo(i: int | None) -> str:
-        r = conn.execute("SELECT descricao FROM pedido_artigo WHERE id = %s", (i,)).fetchone()
-        return str(r[0]) if r else "—"
-
-    def maquete(i: int | None) -> str:
-        r = conn.execute("SELECT n, nome FROM maquete WHERE id = %s", (i,)).fetchone()
-        return f"n.º {r[0]} · {r[1]}" if r else "sem maquete"
-
-    nomes = {"pedido_artigo_id": ("artigo", artigo), "maquete_versao_id": ("maquete", maquete)}
-    out: dict[str, list[str]] = {}
-    for campo, (antes, depois) in campos.items():
-        nome, texto = nomes.get(campo, (campo, str))
-        out[nome] = [texto(antes), texto(depois)]
-    return out
-
-
-def _diff_json(conn: psycopg.Connection, d: com.Diff | None) -> dict[str, Any] | None:
-    if d is None:
-        return None
-
-    def linha(x: com.LinhaSnapshot) -> dict[str, Any]:
-        return {"linha_key": x.linha_key, "cor": x.cor, "tamanho": x.tamanho, "qtd": x.qtd,
-                "preco_unit": str(x.preco_unit)}
-
-    return {"vazio": d.vazio, "acrescentadas": [linha(x) for x in d.acrescentadas],
-            "removidas": [linha(x) for x in d.removidas],
-            "alteradas": [{"linha_key": a.linha_key, "campos": _campos_do_diff(conn, a.campos)}
-                          for a in d.alteradas]}
-
-
 @router.get("/propostas/{pid}")
 def detalhe_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -> dict[str, Any]:
     _, numero, cliente, dono = _proposta_ou_404(conn, u, pid)
@@ -256,7 +232,7 @@ def detalhe_proposta(pid: int, conn: Conn, u: User, versao: int | None = None) -
         "versao": alvo[0] if alvo else None,
         "linhas": _linhas(conn, alvo[0]) if alvo else [],
         "revisao": com.revisao_da_versao(conn, alvo[0]) if alvo else None,
-        "diff": _diff_json(conn, des.diff_para_decisao(conn, alvo[0])) if alvo else None,
+        "diff": diff_json(conn, des.diff_para_decisao(conn, alvo[0])) if alvo else None,
         "tarefas": tarefas, "eventos": eventos, "sage_bloqueio": sage.bloqueio_do_registo(conn, pid),
     }
 
@@ -294,10 +270,13 @@ def nova_linha(vid: int, body: NovaLinha, conn: Conn, u: User) -> dict[str, Any]
     with conn.transaction():        # revisão, SKU, linha e preço: tudo ou nada, com a proposta bloqueada
         if body.revisao is not None:
             com.abrir_edicao(conn, vid, u, body.revisao)
+        cor, tamanho = body.cor.strip().upper(), body.tamanho.strip().upper()
         sku_id = cat.garantir_sku(conn, body.sku_codigo) if body.sku_codigo else None
+        if sku_id is not None:
+            sku_id = com.skus_das_variantes(conn, sku_id, [(cor, tamanho)])[cor, tamanho]
         chave = f"L{uuid.uuid4().hex[:10]}"
         lid = com.adicionar_linha(
-            conn, versao_id=vid, linha_key=chave, cor=body.cor.upper(), tamanho=body.tamanho.upper(), qtd=body.qtd,
+            conn, versao_id=vid, linha_key=chave, cor=cor, tamanho=tamanho, qtd=body.qtd,
             preco_unit=body.preco_unit or Decimal(0), sku_id=sku_id, pedido_artigo_id=body.pedido_artigo_id,
             personalizacoes=_pers(body.personalizacoes))
         sugerido = None
@@ -397,19 +376,6 @@ def preco_linha(lid: int, body: Preco, conn: Conn, u: User) -> dict[str, Any]:
         return {"preco": str(s.valor) if s else None}
     com.definir_preco_linha(conn, linha_id=lid, preco=body.preco, autor=u)
     return {"preco": str(body.preco)}
-
-
-# Canal de email de desenvolvimento: guarda o que "enviou" em memória. Com LACATONI_SMTP_HOST, envia-se pelo
-# correio da Lacatoni (PE-003); em produção nunca se finge um envio.
-CANAL_DEV = cm.CanalClienteFake()
-
-
-def canal_cliente() -> cm.CanalCliente:
-    if os.environ.get("LACATONI_SMTP_HOST"):
-        return cm.canal_email_do_ambiente()
-    if em_producao():
-        raise cm.EnvioFalhou("não há servidor de email configurado (LACATONI_SMTP_HOST)")
-    return CANAL_DEV
 
 
 @router.get("/propostas/{pid}/contactos")
@@ -837,6 +803,8 @@ def ativar_valor_catalogo(catalogo: str, codigo: str, body: AtivoIn, conn: Conn,
 
 # ------------------------------------------------------------------ operação (PE-125/126)
 LOG = logging.getLogger("lacatoni.web")
+# sem algarismos: o filtro de dados pessoais dos logs tomava nove seguidos por um NIF e cortava o id
+_SO_LETRAS = str.maketrans("0123456789", "ghijklmnop")
 _METODOS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 
@@ -876,19 +844,22 @@ def criar_app() -> FastAPI:
                   openapi_url=None if producao else "/api/openapi.json")
     app.include_router(router)
     app.include_router(correio.router)
+    app.include_router(sugestoes.router)
+    app.include_router(experiencia.router)
     app.include_router(admin.router)
     app.include_router(adocao.router)
     app.include_router(auth.router)
     app.include_router(bridge.router)
     app.include_router(bridge.gestao)
     app.include_router(rotas_producao.router)
+    app.add_middleware(LimiteDoCorpo)      # dentro do _observar: o 413 também fica no log e nas métricas
     configurar_logging()
     proximo_aviso = 0.0       # no máximo uma tentativa de aviso por minuto
 
     @app.middleware("http")
     async def _observar(request: Request, call_next: Any) -> Response:
         nonlocal proximo_aviso
-        rid = request.headers.get("x-request-id", "")[:40] or uuid.uuid4().hex[:12]
+        rid = request.headers.get("x-request-id", "")[:40] or uuid.uuid4().hex[:12].translate(_SO_LETRAS)
         t0 = time.perf_counter()
         estado = 500
         metodo = request.method if request.method in _METODOS else "OUTRO"
@@ -900,6 +871,8 @@ def criar_app() -> FastAPI:
                 resp = JSONResponse({"erro": "erro interno", "id_pedido": rid}, status_code=500)
             estado = resp.status_code
             resp.headers["X-Request-ID"] = rid
+            for nome, valor in cabecalhos_de_seguranca(request.url.path).items():
+                resp.headers.setdefault(nome, valor)
             return resp
         finally:
             rota = getattr(request.scope.get("route"), "path", "estatico")     # o modelo, nunca o URL com dados

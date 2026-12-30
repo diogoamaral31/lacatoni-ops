@@ -35,9 +35,31 @@ def marcar_erro_sage(conn: psycopg.Connection, *, proposta_id: int, versao_id: i
         antes = estado_proposta_db(conn, proposta_id)
         if conn.execute("INSERT INTO proposta_sage_erro (versao_id, proposta_id, mensagem) VALUES (%s, %s, %s)"
                         " ON CONFLICT DO NOTHING", (versao_id, proposta_id, mensagem)).rowcount:
-            emitir_evento(conn, tipo="excecao_sage", chave=str(versao_id), proposta_id=proposta_id,
+            # repetido pela administração e falhado outra vez: é um facto novo, e o comercial volta a ser avisado
+            row = conn.execute("SELECT count(*) FROM evento WHERE tipo = 'excecao_sage' AND versao_id = %s",
+                               (versao_id,)).fetchone()
+            vez = int(row[0]) if row else 0
+            emitir_evento(conn, tipo="excecao_sage", chave=f"{versao_id}/{vez + 1}" if vez else str(versao_id),
+                          proposta_id=proposta_id,
                           versao_id=versao_id, de=antes, para=estado_proposta_db(conn, proposta_id),
                           dados={"mensagem": mensagem})
+
+
+def limpar_erro_sage(conn: psycopg.Connection, *, proposta_id: int, versao_id: int, autor: int) -> bool:
+    """A causa foi resolvida e o comando vai repetir-se: a proposta volta a `a_registar_sage`. O erro fica no evento."""
+    with conn.transaction():
+        _bloquear_proposta(conn, proposta_id)
+        antes = estado_proposta_db(conn, proposta_id)
+        if not conn.execute("DELETE FROM proposta_sage_erro WHERE versao_id = %s", (versao_id,)).rowcount:
+            return False
+        depois = estado_proposta_db(conn, proposta_id)
+        if depois != antes:
+            validar_transicao_proposta(antes, depois)
+        row = conn.execute("SELECT count(*) FROM evento WHERE tipo = 'sage_repetido' AND versao_id = %s",
+                           (versao_id,)).fetchone()
+        emitir_evento(conn, tipo="sage_repetido", chave=f"{versao_id}/{(int(row[0]) if row else 0) + 1}",
+                      proposta_id=proposta_id, versao_id=versao_id, de=antes, para=depois, autor=autor)
+        return True
 
 
 def marcar_producao_concluida(conn: psycopg.Connection, *, proposta_id: int, versao_id: int) -> bool:

@@ -1,6 +1,6 @@
 # TODO · Itens em espera por blockers
 
-> Atualizado em 2026-12-16. Lista só o que **ficou para trás** durante a implementação por depender de algo fora do código. Quando um blocker se resolve, mover o item para o ticket correspondente em [TICKETS.md](TICKETS.md) e apagá-lo daqui.
+> Atualizado em 2026-12-28. Lista só o que **ficou para trás** durante a implementação por depender de algo fora do código. Quando um blocker se resolve, mover o item para o ticket correspondente em [TICKETS.md](TICKETS.md) e apagá-lo daqui.
 > Os códigos PE, Q, P, D e C são os de [ARQUITETURA-PRE-ENCOMENDA.md](ARQUITETURA-PRE-ENCOMENDA.md) e [TICKETS.md](TICKETS.md).
 
 ## 1. Blockers externos (pessoas e terceiros)
@@ -35,7 +35,6 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Registar a resposta a partir do email (`registar_resposta`) | PE-113 | PE-117 (Graph), F4 (PE-401/402) | A ingestão já lê `In-Reply-To`/`References` e associa a mensagem à proposta; o registo da resposta continua manual, de propósito. |
 | `sku` e `pedido_artigo` são stubs (id, código, descrição) | PE-103 | PE-102, PE-109, PE-114 | Estender em expand/contract. O mesmo para `cliente` (PE-101), `interpretacao_id` (F3) e `preco_tabela_id` (PE-106): colunas sem FK por enquanto. |
 | Numeração `LAC-P-AAAA-NNNN` limitada a 9999/ano | PE-103 / 5.B | — | O `CHECK` recusa a proposta nº 10 000. A reposição após restauro já existe (`restauro avancar`). |
-| Envio do link de acesso por email | PE-008 | Dados do servidor de email | Hoje a administração copia o link e entrega-o à pessoa. O canal SMTP já existe. O ecrã do 2FA já mostra o QR code (gerado no servidor). |
 | `set_flag` genérico ainda aceita um só autor | PE-008 / PE-115 | — | Para a guardrail a regra das duas pessoas já está aplicada em `desligar_guardrail` (PE-115). Falta o mesmo para qualquer outra flag crítica, se vierem a existir. |
 | `lacatoni_app` com `LOGIN` e palavra-passe do cofre; app deixa de ligar como dona das tabelas | PE-008 | PE-127 (cofre), PE-125 (ambientes) | Hoje o papel é `NOLOGIN` e só serve para os testes de privilégios. |
 | Hash encadeado e cópia WORM da auditoria dos eventos críticos | PE-008 / 5.E | PE-118, PE-125 | |
@@ -72,7 +71,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | Item | Nota |
 | :--- | :--- |
 | Adaptador real do email (`CanalCliente`, `CanalInterno`) | Agora IMAP/SMTP: depende dos dados do servidor de email (secção 1). Só existe o adaptador falso. O teste de contrato `tests/unit/test_canais_contrato.py` corre contra uma lista de adaptadores: acrescentar o real a `ADAPTADORES_*` (a correr só com credenciais). O `delta_cursor` fica no adaptador; a porta só vê um cursor opaco. |
-| Envio ao cliente e adaptador de email interno | O envio real (PE-112) e o adaptador de email do `CanalInterno` estão por escrever. A ingestão usa a porta `FonteCorreio`; `CanalCliente.receber` ficou sem uso (decidir se se retira quando houver Graph). |
+| Email | O envio ao cliente e os avisos internos por email estão escritos (SMTP) e testados com um servidor falso; faltam os dados do servidor. |
 | Evento `excecao_sage` | Emite-se quando um comando do Sage falha de vez (PE-201); o comercial é avisado com a causa. |
 | Destinatários | Papel (design, validador_sku) ou dono da proposta; a resolução de papel → endereços fica no adaptador. |
 
@@ -88,8 +87,7 @@ Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso
 | PE-312 / PE-314 · conjunto adversarial | Os ataques e os 100 negativos são **sintéticos, escritos por quem escreveu o veto**: provam a regra, não o comportamento com clientes reais nem com um modelo real. Acrescentar casos do golden set. |
 | PE-314 · recall do veto | A aprovação só passa com um vocabulário fechado: frases invulgares ("fechado, avancem com isso") lêem-se como dúvida. Alargar com os dados do shadow, olhando para a KI3R. |
 | PE-311 · preço e tokens | Preço do modelo é um valor de trabalho (0,50 / 2,00 € por milhão) e os tokens são estimados quando o adaptador não os devolve. "Modelo pequeno por omissão" e *batch* dependem do fornecedor (Q13). |
-| PE-117 · email interno | As notificações entregam-se dentro da app; quem preferir email fica por servir até haver adaptador. |
-| PE-309 · avaliação | O comando corre sobre respostas gravadas ([AVALIACAO-LLM.md](AVALIACAO-LLM.md)). Falta o adaptador real (Q13), o conjunto rotulado (PE-002b), o orçamento próprio da avaliação e agendar a repetição semanal do holdout. |
+| PE-309 · avaliação | O comando corre sobre respostas gravadas ([AVALIACAO-LLM.md](AVALIACAO-LLM.md)). Falta o conjunto rotulado (PE-002b), o orçamento próprio da avaliação e agendar a repetição semanal do holdout. |
 | PE-116 no CSV | Um nome sem número de camisola continua a bloquear o envio (regra existente); a pré-visualização avisa. |
 | Interface | Testes automáticos em `tests/e2e/`; a triagem só se abre. |
 
@@ -102,7 +100,7 @@ Tudo o que é correio foi feito contra uma **caixa falsa**: quando houver acesso
 | PE-305 · golden set | O critério "100 % de linhas exatas no golden set CSV" espera pelo golden set (PE-002). Há testes de propriedades e o ecrã de importação. |
 | PE-306 · isolamento | O processo do PDF corre sem credenciais no ambiente e com limites; o isolamento de utilizador e de rede é do deploy. |
 | PE-306 · texto invisível | Filtra branco, < 3 pt e fora da página. Texto branco sobre fundo escuro perde-se; o modo de render invisível não é detetado. |
-| PE-307 · adaptador real | Só existe o falso: depende da Q13. O teste de contrato dos dois adaptadores fica por fazer. |
+| PE-307 · adaptador real | Há um para o Gemini, no plano gratuito, só com emails inventados (2026-12-30). Para emails de clientes é preciso fechar a Q13 e, no Gemini, um plano pago. |
 | PE-307 · pseudonimização | Os nomes escritos em texto livre são escondidos por uma **heurística** (lista de nomes próprios, maiúsculas e "nome:"). Um nome raro em minúsculas, ou que seja também uma palavra corrente, ainda segue em claro; palavras correntes desconhecidas podem ser escondidas. Medir as duas taxas no golden set (PE-002b) antes do shadow (PE-313). |
 | PE-307 / 308 · uso | O worker **não** chama o LLM: `interpretar_ingerida` existe mas não está ligada a nenhum ciclo (Q13). |
 
@@ -196,7 +194,17 @@ Adiantados com uma Bridge falsa, antes do PE-004. Está tudo desligado pela flag
 | Quem assina os comandos (KMS, D20): `assinador_do_ambiente` devolve sempre `SemAssinador` | Escolha do cofre |
 | mTLS do dispositivo: exigir o certificado no proxy | Alojamento |
 | Testes de contrato em C# | PE-203 |
-| Ligar a flag: não há ecrã, e deve exigir duas pessoas como a guardrail | Decisão |
-| Reprocessar um comando falhado na app; até lá, `FALHADO` só se resolve na base | PE-208 |
+| Criar o papel **superadmin**: só ele liga `sage.escrita` e `sage.documento_pela_api` (decidido em 2026-12-29). Até lá o comando recusa toda a gente | PE-008: definir quem é e que mais pode fazer |
 | Anular a encomenda antiga numa alteração, ou a de uma proposta cancelada: a app só avisa | PE-206 |
 | Validade do token da Bridge: 72 h, para aguentar um fim de semana desligado | Confirmar |
+| Confirmar que `ARTIGOS.CODIGO` é único no Sage: o `--diagnostico` responde. É a última defesa contra duplicados (PE-211) | Primeira leitura real |
+
+### PE-214, PE-215 e PE-401 a PE-404 (2026-12-28)
+
+| O que falta | Depende de |
+| :--- | :--- |
+| Dono, plantão e contactos; cada runbook executado por quem não o escreveu | Lacatoni |
+| Repetir a auditoria e o teste de carga no servidor real | Alojamento |
+| Ligar as sugestões do LLM (`llm.assistido`): só foram testadas com o interpretador falso | Q13, modo shadow (PE-310) |
+| Rever todos os meses ≥ 20 casos para o golden set (PE-404) | Sugestões em uso |
+| Ativação por comercial e por intenção (PE-405); hoje a flag é geral | PE-310 |

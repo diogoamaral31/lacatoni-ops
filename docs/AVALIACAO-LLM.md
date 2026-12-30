@@ -44,7 +44,23 @@ A separação entre desenvolvimento e holdout faz-se por conversa, cliente e mod
 
 `modelo` tem de ser um **snapshot fixo**, nunca um nome que o fornecedor vai atualizando. `versao_prompt` tem de ser a atual do código.
 
-**Ainda não há adaptador para um fornecedor** (decisão Q13 em aberto), por isso nada grava respostas sozinho. Quando houver, chama `avaliar()` com o adaptador no lugar da repetição.
+### Gravar com o Gemini
+
+Há um adaptador para o Gemini, no **plano gratuito e só para emails inventados**: o comando recusa qualquer caso sem `sintetico: true`, e a app recusa o adaptador em produção.
+
+```bash
+# a chave está em LACATONI_LLM_API_KEY, no .env (nunca no .env.example, que é público); correr com a app local no ar:
+docker compose exec app bash
+C=tests/data/avaliacao/inventados.jsonl
+python -m lacatoni_ops.interpretacao.gravar $C --saida golden/flash-lite.json
+python -m lacatoni_ops.interpretacao.gravar $C --saida golden/flash-3.8.json --modelo gemini-3.8-flash --limite 6
+python -m lacatoni_ops.interpretacao.avaliacao $C --respostas golden/flash-3.8.json --saida golden/av-flash.json --so-respondidos
+python -m lacatoni_ops.interpretacao.avaliacao $C --respostas golden/flash-lite.json --saida golden/av-lite.json --base golden/av-flash.json
+```
+
+No ecrã, a app local mostra em **Sugestões** uma caixa para experimentar com um email inventado. Precisa da chave e da flag (`python -m lacatoni_ops.platform.flags --ligar llm.assistido --autor EMAIL`), e não existe em produção.
+
+O comando respeita os limites por minuto e por dia (contados em `golden/quota-gemini.json`), e nos 429 espera o que a Google pedir. Se a quota do dia acabar, sai com 3 e o que gravou fica: repete-se depois da meia-noite do Pacífico (8h em Lisboa; em algumas semanas de março e outono, 7h). A Google não publica versões datadas destes modelos, por isso o nome não garante que o modelo não muda: vale a repetição semanal.
 
 ## O que se mede
 
@@ -64,7 +80,7 @@ Cada um sai por conjunto e formato, com n, intervalo a 95 %, limite unilateral e
 - Offline não há envelope do email: o veto de aprovação é só o do texto. As falsas aprovações são um limite superior e o recall de aprovação é otimista.
 - A existência do artigo e o tamanho no molde não se verificam (precisam do catálogo).
 - O contrato do LLM não tem artigo em linhas novas, por isso KI2 não o compara nelas.
-- O orçamento da avaliação (separado do KI8) só se liga com o adaptador real.
+- `gravar` não passa pelo orçamento em euros: no plano gratuito o que limita é a quota.
 - A pseudonimização de nomes em texto livre é uma heurística: esconder a mais baixa a exatidão, e é aqui que se vê.
 
 ## Rotinas

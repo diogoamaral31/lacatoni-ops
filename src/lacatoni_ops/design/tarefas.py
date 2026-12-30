@@ -3,7 +3,7 @@ com o cliente. Cada entrega é uma maquete nova e imutável; a versão da propos
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -371,20 +371,12 @@ def estado_proposta(conn: psycopg.Connection, proposta_id: int,
     return estado_proposta_db(conn, proposta_id, ext)
 
 
-def tempo_em_design(conn: psycopg.Connection, tarefa_id: int, ate: datetime | None = None) -> float:
-    """Horas úteis que a tarefa esteve à espera do Design: do pedido à 1.ª entrega e de cada
-    pedido de alteração à entrega seguinte. Sem entrega, conta até `ate`."""
-    t = conn.execute("SELECT criada_em, cancelada_em FROM design_tarefa WHERE id = %s", (tarefa_id,)).fetchone()
-    if t is None:
-        raise LookupError(f"tarefa {tarefa_id} não existe")
-    if t[1] is not None:                      # cancelada: já não se espera pelo Design depois disso
-        ate = t[1] if ate is None else min(ate, t[1])
-    inicios: list[datetime] = [t[0]] + [r[0] for r in conn.execute(
-        "SELECT pedida_em FROM maquete_alteracao WHERE tarefa_id = %s ORDER BY apos_n", (tarefa_id,))]
-    entregas: list[datetime] = [r[0] for r in conn.execute(
-        "SELECT entregue_em FROM maquete WHERE tarefa_id = %s ORDER BY n", (tarefa_id,))]
+def _espera_do_design(criada: datetime, cancelada: datetime | None, alteracoes: Sequence[datetime],
+                      entregas: Sequence[datetime], ate: datetime | None) -> float:
+    if cancelada is not None:                 # cancelada: já não se espera pelo Design depois disso
+        ate = cancelada if ate is None else min(ate, cancelada)
     total = 0.0
-    for i, ini in enumerate(inicios):
+    for i, ini in enumerate([criada, *alteracoes]):
         fim = entregas[i] if i < len(entregas) else ate
         if fim is None:
             raise ValueError("tarefa em aberto: indicar `ate`")
@@ -392,9 +384,33 @@ def tempo_em_design(conn: psycopg.Connection, tarefa_id: int, ate: datetime | No
     return total
 
 
+_FACTOS_DA_ESPERA = ("SELECT t.proposta_id, t.criada_em, t.cancelada_em,"
+                     " ARRAY(SELECT a.pedida_em FROM maquete_alteracao a WHERE a.tarefa_id = t.id ORDER BY a.apos_n),"
+                     " ARRAY(SELECT m.entregue_em FROM maquete m WHERE m.tarefa_id = t.id ORDER BY m.n)"
+                     " FROM design_tarefa t WHERE ")
+
+
+def tempo_em_design(conn: psycopg.Connection, tarefa_id: int, ate: datetime | None = None) -> float:
+    """Horas úteis que a tarefa esteve à espera do Design: do pedido à 1.ª entrega e de cada
+    pedido de alteração à entrega seguinte. Sem entrega, conta até `ate`."""
+    t = conn.execute(_FACTOS_DA_ESPERA + "t.id = %s", (tarefa_id,)).fetchone()
+    if t is None:
+        raise LookupError(f"tarefa {tarefa_id} não existe")
+    return _espera_do_design(t[1], t[2], t[3], t[4], ate)
+
+
+def tempos_em_design(conn: psycopg.Connection, ate: Mapping[int, datetime]) -> dict[int, float]:
+    """O mesmo, somado por proposta e numa só consulta. `ate`: proposta -> instante até onde se conta."""
+    total = dict.fromkeys(ate, 0.0)
+    for pid, criada, cancelada, alteracoes, entregas in conn.execute(
+            _FACTOS_DA_ESPERA + "t.proposta_id = ANY(%s) ORDER BY t.id", (list(ate),)):
+        total[pid] += _espera_do_design(criada, cancelada, alteracoes, entregas, ate[pid])
+    return total
+
+
 __all__ = ["cancelar_proposta", "cancelar_tarefa", "desistir_alteracao", "diff_para_decisao", "trocar_artigo", "Anexo", "MaqueteInfo", "MaquetePendente", "maquetes_vigentes", "atribuir_responsavel", "criar_tarefa",
            "entregar_maquete", "enviar_versao_com_maquetes", "estado_proposta", "maquete_vigente",
-           "maquetes_da_versao", "pedir_alteracao_maquete", "sem_maquete", "tempo_em_design"]
+           "maquetes_da_versao", "pedir_alteracao_maquete", "sem_maquete", "tempo_em_design", "tempos_em_design"]
 
 
 def estados_em_lote(conn: psycopg.Connection, proposta_ids: Sequence[int]) -> dict[int, EstadoProposta]:

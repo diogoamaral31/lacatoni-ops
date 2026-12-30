@@ -72,7 +72,7 @@ def reservar(conn: psycopg.Connection, *, finalidade: str, caixa_id: int | None,
         conn.execute("SELECT pg_advisory_xact_lock(311)")
         if finalidade == "producao":
             row = conn.execute("SELECT count(*) FROM llm_uso WHERE mensagem_ref = %s AND finalidade = 'producao'"
-                               " AND custo_eur > 0", (mensagem_ref,)).fetchone()
+                               " AND tokens_entrada > 0", (mensagem_ref,)).fetchone()    # num plano gratuito o custo é 0
             if row and row[0] > limites.recalculos_max:
                 raise OrcamentoEsgotado("limite de recálculos desta mensagem atingido")
             if _gasto(conn, finalidade) + previsto > limites.dia_eur:
@@ -113,8 +113,14 @@ def custo_por_email(conn: psycopg.Connection, desde: datetime, ate: datetime) ->
 
 
 def apagar_interpretacoes_antigas(conn: psycopg.Connection, *, dias: int = 90) -> int:
-    """Apaga o que tem dados pessoais (sugestão e relatório) passados `dias`, menos o golden set. A
-    linha fica, para os indicadores."""
-    return conn.execute(
-        "UPDATE interpretacao SET sugestao = NULL, relatorio = NULL, apagada_em = now() WHERE NOT golden"
-        " AND apagada_em IS NULL AND criada_em < now() - make_interval(days => %s)", (dias,)).rowcount
+    """Apaga o que tem dados pessoais (sugestão, relatório, correções e resposta) passados `dias`, menos o
+    golden set. As linhas ficam, para os indicadores."""
+    with conn.transaction():
+        ids = [r[0] for r in conn.execute(
+            "UPDATE interpretacao SET sugestao = NULL, relatorio = NULL, apagada_em = now() WHERE NOT golden"
+            " AND apagada_em IS NULL AND criada_em < now() - make_interval(days => %s) RETURNING id", (dias,))]
+        conn.execute("UPDATE sugestao_decisao SET diff_humano = NULL, motivo = '' WHERE interpretacao_id = ANY(%s)", (ids,))
+        conn.execute("UPDATE sugestao_erro SET descricao = '' WHERE interpretacao_id = ANY(%s)", (ids,))
+        conn.execute("UPDATE sugestao_resposta SET para = '', assunto = '', corpo = '', por_confirmar = '[]', erro = NULL"
+                     " WHERE interpretacao_id = ANY(%s)", (ids,))
+    return len(ids)

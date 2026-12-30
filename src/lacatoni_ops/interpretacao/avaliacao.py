@@ -26,7 +26,14 @@ from lacatoni_ops.ingestao import LinhaExtraida
 from lacatoni_ops.platform.estatistica import Z95_UNILATERAL, mcnemar, wilson
 
 from .contrato import Intent
-from .porta import VERSAO_PROMPT, InterpretadorFalso, InterpretadorMensagens, RespostaFornecedor
+from .porta import (
+    VERSAO_PROMPT,
+    InterpretadorFalso,
+    InterpretadorMensagens,
+    PedidoInterpretacao,
+    RespostaFornecedor,
+)
+from .pseudonimos import Pseudonimizador
 from .servico import ler_resposta, montar_pedido
 from .validacao import validar
 from .veto import vetos_do_texto
@@ -137,11 +144,15 @@ def _mudancas(base: Mapping[str, LinhaSnapshot], depois: Mapping[str, LinhaSnaps
     return linhas, pers
 
 
+def pedido_do_caso(caso: Caso) -> tuple[PedidoInterpretacao, Pseudonimizador]:
+    return montar_pedido(_base(caso), caso.texto, caso.linhas_extraidas,
+                         {"cores": caso.cores, "tamanhos": caso.tamanhos}, caso.nomes)
+
+
 def _executar(caso: Caso, interpretador: InterpretadorMensagens
               ) -> tuple[str, Counter[LinhaMedida], Counter[PersMedida]]:
     base = _base(caso)
-    pedido, pseud = montar_pedido(base, caso.texto, caso.linhas_extraidas,
-                                  {"cores": caso.cores, "tamanhos": caso.tamanhos}, caso.nomes)
+    pedido, pseud = pedido_do_caso(caso)
     resposta = interpretador.interpretar(pedido)
     bruto = resposta.texto if isinstance(resposta, RespostaFornecedor) else resposta
     try:
@@ -302,6 +313,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--saida", type=Path, required=True, help="onde registar a avaliação")
     ap.add_argument("--base", type=Path, help="registo anterior, para a comparação emparelhada")
     ap.add_argument("--k", type=int, default=3, help="execuções por caso (pass^k)")
+    ap.add_argument("--so-respondidos", action="store_true", help="avaliar só os casos com respostas (amostra pequena)")
     args = ap.parse_args(argv)
     try:
         casos = ler_casos(args.conjunto)
@@ -309,6 +321,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if gravadas["versao_prompt"] != VERSAO_PROMPT:
             raise ValueError(f"respostas gravadas com o prompt {gravadas['versao_prompt']}; o atual é {VERSAO_PROMPT}")
         por_caso: dict[str, list[str]] = gravadas["respostas"]
+        if args.so_respondidos:
+            casos = [c for c in casos if len(por_caso.get(c.id, [])) >= args.k]
         if curtas := [c.id for c in casos if len(por_caso.get(c.id, [])) < args.k]:
             raise ValueError(f"faltam respostas (k={args.k}) para: {', '.join(curtas[:10])}")
         base = json.loads(args.base.read_text(encoding="utf-8")) if args.base else None

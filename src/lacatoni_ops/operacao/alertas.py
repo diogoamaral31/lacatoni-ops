@@ -16,6 +16,7 @@ from lacatoni_ops.platform.alertas import (
     alerta_de_erros,
     alertas_da_fila,
     alertas_de_credenciais,
+    alertas_do_worker,
 )
 from lacatoni_ops.platform.janela import hoje
 from lacatoni_ops.sage import alertas_da_bridge, alertas_do_sage
@@ -23,7 +24,7 @@ from lacatoni_ops.sage import alertas_da_bridge, alertas_do_sage
 
 def alertas_da_operacao(conn: psycopg.Connection, *, expiram: dict[str, date], erros_5xx: float = 0) -> list[Alerta]:
     """`erros_5xx` vem de quem os conta (o processo web); o resto lê-se da base."""
-    out = alertas_da_fila(conn) + alertas_de_credenciais(expiram) + alerta_de_erros(erros_5xx)
+    out = alertas_do_worker(conn) + alertas_da_fila(conn) + alertas_de_credenciais(expiram) + alerta_de_erros(erros_5xx)
     if falhadas := notificacoes_falhadas(conn):
         out.append(Alerta("notificacoes_falhadas", Gravidade.AVISO, f"{falhadas} notificação(ões) falhadas"))
     orcamento = estado_orcamento(conn)

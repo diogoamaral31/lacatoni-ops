@@ -141,6 +141,19 @@ def listar(conn: Conn, u: User) -> list[dict[str, Any]]:
     return [asdict(x) for x in sage.listar_dispositivos(conn, autor=u)]
 
 
+@gestao.get("/falhados")
+def falhados(conn: Conn, u: User) -> list[dict[str, Any]]:
+    out = sage.comandos_falhados(conn, autor=u)
+    numeros: dict[int, str] = dict(conn.execute("SELECT id, numero FROM proposta WHERE id = ANY(%s)",
+                                ([p for f in out for p in f.propostas],)).fetchall())
+    return [{**asdict(f), "propostas": [{"id": p, "numero": numeros[p]} for p in f.propostas]} for f in out]
+
+
+@gestao.post("/comandos/{cid}/repetir", status_code=204)
+def repetir(cid: int, conn: Conn, u: User) -> None:
+    sage.repetir_comando(conn, cid, autor=u)
+
+
 @gestao.post("/dispositivos", status_code=201)
 def autorizar(body: NovoDispositivo, conn: Conn, u: User) -> dict[str, str]:
     return {"token": sage.criar_dispositivo(conn, nome=body.nome, autor=u)}

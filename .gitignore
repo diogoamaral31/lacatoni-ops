@@ -235,3 +235,5 @@ deploy/.imagem-atual
 C/
 # conjunto rotulado da avaliação do LLM: tem dados pessoais
 golden/
+# análise do servidor da Lacatoni: só local (o repositório é público)
+docs/DIAGNOSTICO-SERVIDOR.pdf

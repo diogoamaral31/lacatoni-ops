@@ -27,7 +27,7 @@ EP = EstadoProposta
 EVENTOS_DE_TRANSICAO = ("proposta_criada", "versao_criada", "versao_enviada", "versao_decidida",
                         "versao_substituida", "maquete_pedida", "maquete_entregue", "skus_gerados",
                         "skus_rejeitados", "proposta_cancelada", "alteracao_desistida",
-                        "proposta_registada", "excecao_sage")
+                        "proposta_registada", "excecao_sage", "sage_repetido")
 LIMITE_HORAS = 10_000.0
 # Estados em que a proposta ainda precisa de alguém; o resto (cancelada, registada, em produção) sai do pipeline.
 ATIVOS = (EP.EM_PREPARACAO, EP.AGUARDA_DESIGN, EP.AGUARDA_CLIENTE, EP.A_CODIFICAR,

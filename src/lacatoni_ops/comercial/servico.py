@@ -239,14 +239,15 @@ def decidir_versao(
 
 
 def pedir_alteracao(
-    conn: psycopg.Connection, *, versao_id: int, autor: Utilizador, evidencia: str
+    conn: psycopg.Connection, *, versao_id: int, autor: Utilizador, evidencia: str,
+    origem: str = "MANUAL", interpretacao_id: int | None = None,
 ) -> int:
     """O cliente pede alterações (C02): N fica `nao_aprovada` e abre-se a N+1 (cópia de N)."""
     with conn.transaction():
         pid, _, _ = _versao(conn, versao_id)
         decidir_versao(conn, versao_id=versao_id, decisao=Decisao.NAO_APROVAR, autor=autor,
                        evidencia=evidencia)
-        return criar_versao(conn, proposta_id=pid, autor=autor)
+        return criar_versao(conn, proposta_id=pid, autor=autor, origem=origem, interpretacao_id=interpretacao_id)
 
 
 def alteracao_em_curso(conn: psycopg.Connection, proposta_id: int) -> list[tuple[int, int, str]]:

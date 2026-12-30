@@ -50,6 +50,8 @@ services:
       LACATONI_DATABASE_URL: postgresql://lacatoni:lacatoni_dev@db:5432/lacatoni_app
       LACATONI_ENV: dev                # qualquer outro valor conta como produção (falha fechado)
       LACATONI_DEV_LOGIN: "1"          # login de desenvolvimento (escolher utilizador); nunca em produção
+      LACATONI_LLM_API_KEY: ${LACATONI_LLM_API_KEY:-}   # do .env; só emails inventados (plano gratuito)
+      LACATONI_LLM_MODELO: ${LACATONI_LLM_MODELO:-}
       PIP_ROOT_USER_ACTION: ignore
       PYTHONDONTWRITEBYTECODE: "1"
     command: >

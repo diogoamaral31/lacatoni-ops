@@ -21,12 +21,14 @@ import psycopg
 import pytest
 
 from lacatoni_ops import comercial as com
+from lacatoni_ops import comunicacao, producao
 from lacatoni_ops import design as des
-from lacatoni_ops import producao
+from lacatoni_ops.comunicacao import CanalClienteFake
+from lacatoni_ops.interpretacao import InterpretadorFalso, QuotaDiariaEsgotada
 from lacatoni_ops.platform import totp
 from lacatoni_ops.platform.authz import Papel, Utilizador
 from lacatoni_ops.platform.storage import armazem_do_ambiente
-from lacatoni_ops.web import criar_app
+from lacatoni_ops.web import criar_app, experiencia
 from tests.conftest import TEST_URL
 from tests.helpers import novo_pedido_artigo, produzir
 
@@ -34,7 +36,14 @@ if os.environ.get("LACATONI_E2E") != "1":
     pytest.skip("testes da interface: definir LACATONI_E2E=1", allow_module_level=True)
 
 import uvicorn  # noqa: E402
-from playwright.sync_api import Browser, ConsoleMessage, Page, expect, sync_playwright  # noqa: E402
+from playwright.sync_api import (  # noqa: E402
+    Browser,
+    ConsoleMessage,
+    Page,
+    Route,
+    expect,
+    sync_playwright,
+)
 
 pytestmark = pytest.mark.db
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
@@ -485,3 +494,132 @@ def test_planning_registers_the_invoice_made_in_the_sage(page: Page, conn: psyco
     page.locator("#dialog #ok").click()
     aviso(page, "Fatura registada")
     expect(page.locator("h1 .pill")).to_have_text("Registada")
+
+
+def test_commercial_reviews_a_suggestion_applies_it_and_answers(page: Page, conn: psycopg.Connection) -> None:
+    """PE-401 a PE-404: nada vem escolhido, vê-se o resultado antes, e a resposta só sai por ação da pessoa."""
+    entrar(page, "Ana Comercial")
+    page.locator('#nav a[href="#/sugestoes"]').click()
+    expect(page.locator("#main h1")).to_have_text("Sugestões")
+    page.locator("tr.link").click()
+    expect(page.locator(".email")).to_contain_text("passam de 40 para 45")
+    assert page.locator(".op input:checked").count() == 0
+    page.locator("#ver").click()
+    aviso(page, "Falta decidir: escolhe aceitar, editar ou rejeitar em cada uma")
+    page.locator('.op input[value="editar"]').check()
+    page.locator('.op [data-c="quantidade"]').fill("46")
+    page.locator("#ver").click()
+    expect(page.locator("#resultado")).to_contain_text("40 → 46")
+    page.locator("#aplicar").click()
+    expect(page.locator("#dialog h2")).to_have_text("Responder ao cliente?")
+    page.locator("#re").click()                                         # o rascunho diz 45 e a proposta ficou com 46
+    expect(page.locator("#rv")).to_contain_text("45")
+    page.locator("#rc").fill("Boa tarde, ficam 46 polos XL.")
+    page.locator("#re").click()
+    aviso(page, "Resposta enviada")
+    expect(page.locator(".tabs")).to_contain_text("v2 · Rascunho")
+    expect(page.locator("#sugestoes-da-proposta")).to_contain_text("alteração aplicada")
+    page.locator("[data-erro]").click()
+    page.locator("#de").fill("eram 47")
+    page.locator("#dialog #ok").click()
+    expect(page.locator("#sugestoes-da-proposta .pill.bad")).to_have_text("erro detetado depois")
+    assert conn.execute("SELECT sem_edicao, acao FROM sugestao_decisao").fetchone() == (False, "alteracao")
+
+
+def test_commercial_registers_an_approval_only_after_reading_it(page: Page, conn: psycopg.Connection) -> None:
+    conn.execute("UPDATE mensagem SET corpo = 'Aprovado, podem avançar.' WHERE internet_message_id = '<demo-sugestao@exemplo>'")
+    conn.execute("UPDATE interpretacao SET intent = 'aprovacao', sugestao = '{\"intent\": \"aprovacao\", \"confianca\": 0.9}',"
+                 " relatorio = '{}'")
+    entrar(page, "Ana Comercial")
+    page.goto("/#/sugestoes")
+    expect(page.locator("#main h1")).to_have_text("Sugestões")
+    page.locator("tr.link").click()
+    expect(page.locator("blockquote")).to_have_text("Aprovado, podem avançar.")
+    expect(page.locator("#aprovar")).to_be_disabled()
+    page.locator("#li").check()
+    page.locator("#aprovar").click()
+    page.locator("#rn").click()
+    expect(page.locator(".tabs")).to_contain_text("v1 · Aprovada")
+
+
+def test_admin_sends_the_access_link_by_email(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    entrar(page, "Admin Lacatoni")
+    page.goto("/#/utilizadores")
+    expect(page.locator("[data-cv]").first).to_be_visible()
+    assert page.locator("[data-ce]").count() == 0                       # sem servidor de email não se oferece
+    canal = CanalClienteFake()
+    monkeypatch.setattr(comunicacao, "canal_email_do_ambiente", lambda: canal)
+    monkeypatch.setenv("LACATONI_SMTP_HOST", "smtp.exemplo.pt")
+    monkeypatch.setenv("LACATONI_URL_PUBLICA", "https://app.exemplo.pt")
+    page.reload()
+    page.on("dialog", lambda d: d.accept())
+    page.locator("tr", has_text="Nuno Produção").locator("[data-ce]").click()
+    aviso(page, "Link enviado para nuno@lacatoni.local")
+    (msg,) = canal.mensagens.values()
+    assert "https://app.exemplo.pt/#/definir/" in msg.corpo
+
+
+def test_a_slow_page_does_not_replace_the_one_opened_after_it(page: Page) -> None:
+    """Quem muda de página depressa não pode ficar a ver a anterior quando a resposta dela chega tarde."""
+    entrar(page, "Ana Comercial")
+    page.goto("/#/ajuda")
+    expect(page.locator("#main h1")).not_to_have_text("Propostas")
+    ajuda = page.locator("#main h1").inner_text()
+
+    def atrasar(rota: Route) -> None:
+        time.sleep(1)
+        rota.continue_()
+    page.route("**/api/propostas?*", atrasar)
+    page.evaluate("location.hash = '#/propostas'")
+    page.evaluate("location.hash = '#/ajuda'")
+    page.wait_for_timeout(2000)
+    expect(page.locator("#main h1")).to_have_text(ajuda)
+
+
+def test_developer_tries_the_llm_with_an_invented_email(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    falso = InterpretadorFalso(QuotaDiariaEsgotada("x"), '{"intent": "duvida", "confianca": 0.9, "rascunho_resposta": "Bom dia"}')
+    monkeypatch.setenv("LACATONI_LLM_API_KEY", "chave-inventada")
+    monkeypatch.setattr(experiencia, "interpretador", lambda: falso)
+    entrar(page, "Ana Comercial")
+    page.goto("/#/sugestoes")
+    page.fill("#xt", "Qual é o prazo de entrega?")
+    page.click("#xe")
+    aviso(page, "Confirma que o email é inventado")
+    page.check("#xi")
+    page.click("#xe")
+    expect(page.locator("#xr")).to_contain_text("quota gratuita de hoje acabou")
+    page.click("#xe")
+    expect(page.locator(".email")).to_contain_text("Qual é o prazo de entrega?")
+    expect(page.locator("h1 .pill")).to_have_text("Dúvida")
+
+
+def test_an_unexpected_error_shows_the_request_id_to_report(page: Page) -> None:
+    """Quem relata um erro dá este id ao plantão, que o procura nos registos (PE-214)."""
+    entrar(page, "Ana Comercial")
+    mensagem = page.evaluate("""async () => {
+      window.fetch = async () => new Response(JSON.stringify({erro: "erro interno", id_pedido: "abcdef"}), {status: 500});
+      return api("/propostas").catch(e => e.message); }""")
+    assert mensagem == "erro interno (pedido abcdef)"
+
+
+def test_administrator_authorizes_the_writer_and_repeats_what_failed(page: Page, conn: psycopg.Connection) -> None:
+    pid = _aprovada_sem_artigos_novos(conn)
+    vid = conn.execute("SELECT versao_aprovada_id FROM proposta WHERE id = %s", (pid,)).fetchone()
+    assert vid
+    conn.execute("INSERT INTO sage_comando (tipo, proposta_id, versao_id, referencia, payload, payload_hash, nonce,"
+                 " assinatura, idempotency_key, estado, erro) VALUES ('CRIAR_ARTIGO', %s, %s, '26LC012', '{}', 'h', 'n', 'a',"
+                 " 'k', 'FALHADO', 'falta a categoria')", (pid, vid[0]))
+    entrar(page, "Admin Lacatoni")
+    page.goto("/#/sage")
+    page.fill("#dn", "escritor")
+    page.click("#autorizar")
+    expect(page.locator("#tk")).to_have_value(re.compile(r"^\S{30,}$"))
+    page.click("#modal [data-fechar]")
+    expect(page.locator("#modal")).to_be_hidden()
+    expect(page.locator("#main")).to_contain_text("falta a categoria")
+    page.click("[data-rep]")
+    aviso(page, "Volta à fila")
+    expect(page.locator("#main")).to_contain_text("Nada falhou")
+    page.on("dialog", lambda d: d.accept())
+    page.click("#revogar")
+    expect(page.locator("#autorizar")).to_be_visible()

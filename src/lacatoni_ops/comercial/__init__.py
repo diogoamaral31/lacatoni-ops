@@ -15,6 +15,7 @@ from .clientes import (
     prefixos_do_cliente,
     prefixos_dos_clientes,
     sugerir_clientes_por_email,
+    sugerir_clientes_por_emails,
 )
 from .diff import (
     Diff,
@@ -26,12 +27,15 @@ from .diff import (
     renderizar_texto,
 )
 from .edicao import (
+    AlteracaoLinha,
     ConflitoEdicao,
     abrir_edicao,
     adicionar_grelha,
+    aplicar_alteracoes,
     editar_linha,
     remover_linha,
     revisao_da_versao,
+    skus_das_variantes,
     trocar_pedido_artigo,
 )
 from .estados import (
@@ -88,7 +92,13 @@ from .resposta import (
     resolver_versao,
     versao_anterior,
 )
-from .sage_doc import marcar_erro_sage, marcar_producao_concluida, registar_documento_sage, registar_fatura
+from .sage_doc import (
+    limpar_erro_sage,
+    marcar_erro_sage,
+    marcar_producao_concluida,
+    registar_documento_sage,
+    registar_fatura,
+)
 from .servico import (
     Conflito,
     Decisao,
@@ -107,18 +117,18 @@ from .servico import (
 )
 
 __all__ = [
-    "marcar_erro_sage", "marcar_producao_concluida", "registar_documento_sage", "registar_fatura",
+    "limpar_erro_sage", "marcar_erro_sage", "marcar_producao_concluida", "registar_documento_sage", "registar_fatura",
     "PrefixosCliente", "definir_prefixos_do_cliente", "prefixos_do_cliente", "prefixos_dos_clientes",
     "RespostaCliente", "ResultadoResposta", "TipoResposta", "VersaoNaoResolvida", "diff_para_decisao",
     "registar_resposta", "resolver_versao", "versao_anterior", "trocar_pedido_artigo",
     "ErrosGeracao", "VerificacaoPendente", "corrigir_artigo", "validar_skus_das_versoes", "gerar_skus_da_versao",
-    "carregar_factos_em_lote", "ConflitoEdicao", "abrir_edicao", "adicionar_grelha", "editar_linha", "remover_linha", "revisao_da_versao",
+    "carregar_factos_em_lote", "ConflitoEdicao", "abrir_edicao", "adicionar_grelha", "editar_linha", "skus_das_variantes", "AlteracaoLinha", "aplicar_alteracoes", "remover_linha", "revisao_da_versao",
     "Aviso", "Divergencia", "ImportacaoInvalida", "PreVisualizacao", "PrecoRequerAprovacao",
     "PrecoSugerido", "RelatorioPersonalizacoes", "aplicar_preco_de_tabela", "definir_preco_linha",
     "importar_precos", "pre_visualizar", "preco_para", "validar_personalizacoes",
     "ClienteSage", "ResultadoImportacao", "adicionar_contacto", "adicionar_dominio",
     "cliente_sem_codigo_sage", "contactos_do_cliente", "clientes_sem_codigo_sage", "contacto_pode_aprovar",
-    "importar_clientes", "sugerir_clientes_por_email",
+    "importar_clientes", "sugerir_clientes_por_email", "sugerir_clientes_por_emails",
     "ESTADOS_DECIDIDOS", "TRANSICOES_PROPOSTA", "TRANSICOES_VERSAO", "Conflito", "Decisao",
     "Diff", "ErroComercial", "EstadoProposta", "EstadoVersao", "ExcecaoAprovacao",
     "FactosExternos", "FactosProposta", "LinhaAlterada", "LinhaSnapshot", "Personalizacao",

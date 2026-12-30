@@ -21,12 +21,23 @@ services:
       LACATONI_2FA_SECRET_FILE: /run/secrets/segundo_fator_key
       LACATONI_CREDENCIAIS_EXPIRAM: ${LACATONI_CREDENCIAIS_EXPIRAM:-}
       LACATONI_SUPORTE: ${LACATONI_SUPORTE:-}   # canal e dono do suporte, na página Ajuda (PE-124)
+      # correio próprio da Lacatoni (PE-003); sem servidores definidos não lê nem envia
+      LACATONI_IMAP_HOST: ${LACATONI_IMAP_HOST:-}
+      LACATONI_IMAP_PORTA: ${LACATONI_IMAP_PORTA:-993}
+      LACATONI_SMTP_HOST: ${LACATONI_SMTP_HOST:-}
+      LACATONI_SMTP_PORTA: ${LACATONI_SMTP_PORTA:-587}
+      LACATONI_EMAIL_REMETENTE: ${LACATONI_EMAIL_REMETENTE:-}
+      LACATONI_EMAIL_SENHA_FILE: /run/secrets/email_senha
+      LACATONI_URL_PUBLICA: ${LACATONI_URL_PUBLICA:-}     # endereço https da app, para os links nos emails
+      # de que endereços se aceita o X-Forwarded-For (o proxy TLS chega pela rede do Docker). Sem isto, todos os
+      # pedidos parecem vir do mesmo IP e o limite de tentativas de login bloqueava a empresa inteira.
+      FORWARDED_ALLOW_IPS: ${PROXY_CONFIADO:-172.16.0.0/12}
     volumes: ["storage:/app/var/storage"]
-    secrets: [database_url, storage_secret, storage_secret_anterior, metrics_token, segundo_fator_key]
-  worker:                                    # envio periódico de notificações e retenção (PE-117)
+    secrets: [database_url, storage_secret, storage_secret_anterior, metrics_token, segundo_fator_key, email_senha]
+  worker:                                    # lê o correio, entrega avisos e aplica a retenção (PE-117)
     image: ${IMAGE:?defina IMAGE}
     command: ["python", "-m", "lacatoni_ops.worker"]
-    healthcheck: {disable: true}             # não serve HTTP; a paragem vê-se no alerta de avisos parados
+    healthcheck: {disable: true}             # não serve HTTP; a paragem vê-se no alerta worker_parado
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
@@ -36,14 +47,25 @@ services:
       LACATONI_ENV: prod
       LACATONI_DATABASE_URL_FILE: /run/secrets/database_url
       LACATONI_STORAGE_SECRET_FILE: /run/secrets/storage_secret
+      LACATONI_2FA_SECRET_FILE: /run/secrets/segundo_fator_key    # exigido no arranque, como na app
       LACATONI_CREDENCIAIS_EXPIRAM: ${LACATONI_CREDENCIAIS_EXPIRAM:-}   # o worker avisa antes de expirarem
+      # correio próprio da Lacatoni (PE-003); sem servidores definidos não lê nem envia
+      LACATONI_IMAP_HOST: ${LACATONI_IMAP_HOST:-}
+      LACATONI_IMAP_PORTA: ${LACATONI_IMAP_PORTA:-993}
+      LACATONI_SMTP_HOST: ${LACATONI_SMTP_HOST:-}
+      LACATONI_SMTP_PORTA: ${LACATONI_SMTP_PORTA:-587}
+      LACATONI_EMAIL_REMETENTE: ${LACATONI_EMAIL_REMETENTE:-}
+      LACATONI_EMAIL_SENHA_FILE: /run/secrets/email_senha
+      LACATONI_URL_PUBLICA: ${LACATONI_URL_PUBLICA:-}     # endereço https da app, para os links nos emails
     volumes: ["storage:/app/var/storage"]
-    secrets: [database_url, storage_secret]
+    secrets: [database_url, storage_secret, segundo_fator_key, email_senha]
 volumes:
   storage: {}
+# As aspas são precisas: sem elas o YAML lê a chaveta de ${...} como um mapa e o ficheiro não abre.
 secrets:
-  database_url: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/database_url}
-  storage_secret: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/storage_secret}
-  storage_secret_anterior: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/storage_secret_anterior}   # vazio fora de rotações
-  metrics_token: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/metrics_token}
-  segundo_fator_key: {file: ${SECRETS_DIR:?defina SECRETS_DIR}/segundo_fator_key}   # pelo menos 32 caracteres aleatórios
+  database_url: {file: "${SECRETS_DIR:?defina SECRETS_DIR}/database_url"}
+  storage_secret: {file: "${SECRETS_DIR:?defina SECRETS_DIR}/storage_secret"}
+  storage_secret_anterior: {file: "${SECRETS_DIR:?defina SECRETS_DIR}/storage_secret_anterior"}   # vazio fora de rotações
+  metrics_token: {file: "${SECRETS_DIR:?defina SECRETS_DIR}/metrics_token"}
+  segundo_fator_key: {file: "${SECRETS_DIR:?defina SECRETS_DIR}/segundo_fator_key"}   # pelo menos 32 caracteres aleatórios
+  email_senha: {file: "${SECRETS_DIR:?defina SECRETS_DIR}/email_senha"}   # vazio enquanto não houver correio

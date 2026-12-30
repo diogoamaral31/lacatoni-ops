@@ -2,6 +2,7 @@
 por molde (PE-308) e das definições do painel (PE-118)."""
 from __future__ import annotations
 
+import os
 from dataclasses import asdict
 from typing import Annotated, Any
 
@@ -21,9 +22,7 @@ router = APIRouter(prefix="/api")
 
 
 # ------------------------------------------------------------------ triagem
-def _item(conn: psycopg.Connection, i: ing.ItemTriagem) -> dict[str, Any]:
-    nomes: dict[int, str] = {int(r[0]): str(r[1]) for r in conn.execute(
-        "SELECT id, nome FROM cliente WHERE id = ANY(%s)", (list(i.clientes_sugeridos),))}
+def _item(i: ing.ItemTriagem, nomes: dict[int, str]) -> dict[str, Any]:
     return {"id": i.id, "remetente": i.remetente, "assunto": i.assunto, "corpo": i.corpo,
             "recebida_em": i.recebida_em.isoformat(), "estado": i.estado, "aviso": i.aviso, "filtro": i.filtro,
             "proposta_id": i.proposta_id,
@@ -34,7 +33,10 @@ def _item(conn: psycopg.Connection, i: ing.ItemTriagem) -> dict[str, Any]:
 
 @router.get("/triagem")
 def triagem(conn: Conn, u: User, estado: str = "por_triar") -> list[dict[str, Any]]:
-    return [_item(conn, i) for i in ing.listar_triagem(conn, u, estado=estado)]
+    itens = ing.listar_triagem(conn, u, estado=estado)
+    nomes: dict[int, str] = dict(conn.execute("SELECT id, nome FROM cliente WHERE id = ANY(%s)",
+                                              (sorted({c for i in itens for c in i.clientes_sugeridos}),)).fetchall())
+    return [_item(i, nomes) for i in itens]
 
 
 class Associar(BaseModel):
@@ -147,7 +149,7 @@ def lida(item: int, conn: Conn, u: User) -> dict[str, str]:
 
 @router.get("/preferencias")
 def preferencias(conn: Conn, u: User) -> dict[str, Any]:
-    return {"canal": cm.preferencia_de(conn, u.id), "email_disponivel": False}   # sem adaptador de email
+    return {"canal": cm.preferencia_de(conn, u.id), "email_disponivel": bool(os.environ.get("LACATONI_SMTP_HOST"))}
 
 
 @router.put("/preferencias")

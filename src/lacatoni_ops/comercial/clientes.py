@@ -101,19 +101,26 @@ def clientes_sem_codigo_sage(conn: psycopg.Connection) -> list[int]:
 def sugerir_clientes_por_email(conn: psycopg.Connection, email: str) -> list[int]:
     """Sugestões para triagem (C05): primeiro o contacto exato, depois o domínio do cliente.
     Só sugere: nunca associa sozinho. Domínios genéricos nunca sugerem."""
-    email = email.strip().lower()
-    if "@" not in email:
-        return []
-    dominio = email.rsplit("@", 1)[1]
-    exatos = [int(r[0]) for r in conn.execute(
-        "SELECT c.cliente_id FROM contacto_cliente c JOIN cliente k ON k.id = c.cliente_id"
-        " WHERE c.email = %s AND c.ativo AND k.ativo ORDER BY c.cliente_id", (email,))]
-    por_dominio: list[int] = []
-    if dominio not in DOMINIOS_GENERICOS:
-        por_dominio = [int(r[0]) for r in conn.execute(
-            "SELECT d.cliente_id FROM cliente_dominio d JOIN cliente k ON k.id = d.cliente_id"
-            " WHERE d.dominio = %s AND k.ativo ORDER BY d.cliente_id", (dominio,))]
-    return exatos + [c for c in por_dominio if c not in exatos]
+    return sugerir_clientes_por_emails(conn, [email])[email]
+
+
+def sugerir_clientes_por_emails(conn: psycopg.Connection, emails: Iterable[str]) -> dict[str, list[int]]:
+    """O mesmo para muitos endereços, sempre com duas consultas."""
+    normais = {e: e.strip().lower() for e in emails}
+    com_dominio = {n: n.rsplit("@", 1)[1] for n in normais.values() if "@" in n}
+    exatos: dict[str, list[int]] = {}
+    for n, cliente in conn.execute(
+            "SELECT c.email, c.cliente_id FROM contacto_cliente c JOIN cliente k ON k.id = c.cliente_id"
+            " WHERE c.email = ANY(%s) AND c.ativo AND k.ativo ORDER BY c.cliente_id", (list(com_dominio),)):
+        exatos.setdefault(n, []).append(int(cliente))
+    por_dominio: dict[str, list[int]] = {}
+    for d, cliente in conn.execute(
+            "SELECT d.dominio, d.cliente_id FROM cliente_dominio d JOIN cliente k ON k.id = d.cliente_id"
+            " WHERE d.dominio = ANY(%s) AND k.ativo ORDER BY d.cliente_id",
+            (list(set(com_dominio.values()) - set(DOMINIOS_GENERICOS)),)):
+        por_dominio.setdefault(d, []).append(int(cliente))
+    return {e: list(dict.fromkeys(exatos.get(n, []) + por_dominio.get(com_dominio.get(n, ""), [])))
+            for e, n in normais.items()}
 
 
 def contacto_pode_aprovar(conn: psycopg.Connection, cliente_id: int, email: str) -> bool:

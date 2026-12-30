@@ -35,10 +35,12 @@ from .tabelas import (
 )
 from .triagem import (
     ItemTriagem,
+    MensagemVisivel,
     associar,
     criar_proposta_de_mensagem,
     descartar,
     listar_triagem,
+    mensagens_visiveis,
     recuperar,
 )
 
@@ -50,5 +52,5 @@ __all__ = [
     "correlacionar", "criar_proposta_de_mensagem", "descartar", "email_falso", "erros_de_ingestao",
     "extrair_csv", "extrair_csv_do_cliente", "extrair_linhas", "extrair_pdf", "guardar_mapeamento", "ler_csv",
     "ingerir_caixa", "ingerir_todas", "linhas_de_tabelas", "listar_triagem", "mapeamento_de", "reconhecer",
-    "recuperar", "texto_de_html",
+    "MensagemVisivel", "mensagens_visiveis", "recuperar", "texto_de_html",
 ]

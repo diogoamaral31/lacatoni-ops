@@ -39,7 +39,7 @@ saudavel() {  # 40 tentativas de 3 s
 
 # 3. migrar com a imagem nova (idempotente) e arrancar
 corre python -m lacatoni_ops.platform.migrate
-IMAGE="$IMAGEM" "${COMPOSE[@]}" up -d app
+IMAGE="$IMAGEM" "${COMPOSE[@]}" up -d app worker
 
 if saudavel; then
   echo "$IMAGEM" > "$ESTADO"
@@ -50,7 +50,7 @@ fi
 echo "FALHOU a verificação de saúde de $IMAGEM" >&2
 if [ -n "$ANTERIOR" ]; then
   echo "rollback para $ANTERIOR" >&2
-  IMAGE="$ANTERIOR" "${COMPOSE[@]}" up -d app
+  IMAGE="$ANTERIOR" "${COMPOSE[@]}" up -d app worker
   saudavel && echo "rollback concluído" >&2 || echo "ATENÇÃO: o rollback também não ficou saudável" >&2
 else
   echo "sem versão anterior para repor" >&2

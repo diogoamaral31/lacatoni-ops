@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Iterator
 from pathlib import Path
 
 import psycopg
@@ -135,12 +136,13 @@ def test_prices_preview_and_import_need_permission(api: TestClient, conn: psycop
 
 
 def _rascunho(api: TestClient, conn: psycopg.Connection) -> tuple[int, int, int, int]:
-    from tests.helpers import novo_sku
+    from tests.helpers import novo_sku_da_variante
     ana = novo_utilizador(conn, Papel.COMERCIAL)
     cli = novo_cliente(conn)
     pid = api.post("/api/propostas", json={"cliente_id": cli}, headers=h(ana.id)).json()["id"]
     vid = api.get(f"/api/propostas/{pid}", headers=h(ana.id)).json()["versao"]
-    return ana.id, pid, vid, novo_sku(conn)
+    skus = [novo_sku_da_variante(conn, "AZBR", t) for t in ("TS", "TL")]
+    return ana.id, pid, vid, skus[0]
 
 
 def test_pe107_edit_remove_and_grid_with_revision(api: TestClient, conn: psycopg.Connection) -> None:
@@ -149,10 +151,10 @@ def test_pe107_edit_remove_and_grid_with_revision(api: TestClient, conn: psycopg
     rev = api.get(f"/api/propostas/{pid}", headers=h(uid)).json()["revisao"]
     # grelha: uma cor, várias quantidades
     g = api.post(f"/api/versoes/{vid}/grelha", headers=h(uid), json={
-        "sku_codigo": codigo, "cor": "azbr", "preco_unit": "10", "quantidades": {"S": 5, "M": 0, "L": 7}, "revisao": rev})
+        "sku_codigo": codigo, "cor": "azbr", "preco_unit": "10", "quantidades": {"TS": 5, "TM": 0, "TL": 7}, "revisao": rev})
     assert g.status_code == 201 and len(g.json()["ids"]) == 2
     d = api.get(f"/api/propostas/{pid}", headers=h(uid)).json()
-    assert d["revisao"] == g.json()["revisao"] and [(x["tamanho"], x["qtd"]) for x in d["linhas"]] == [("S", 5), ("L", 7)]
+    assert d["revisao"] == g.json()["revisao"] and [(x["tamanho"], x["qtd"]) for x in d["linhas"]] == [("TS", 5), ("TL", 7)]
     lid = d["linhas"][0]["id"]
     # editar
     p = api.patch(f"/api/linhas/{lid}", headers=h(uid), json={"qtd": 9, "revisao": d["revisao"]})
@@ -164,7 +166,17 @@ def test_pe107_edit_remove_and_grid_with_revision(api: TestClient, conn: psycopg
     assert atual == p.json()["revisao"]
     # remover
     assert api.delete(f"/api/linhas/{lid}", params={"revisao": atual}, headers=h(uid)).status_code == 200
-    assert [x["tamanho"] for x in api.get(f"/api/propostas/{pid}", headers=h(uid)).json()["linhas"]] == ["L"]
+    assert [x["tamanho"] for x in api.get(f"/api/propostas/{pid}", headers=h(uid)).json()["linhas"]] == ["TL"]
+
+
+def test_a_line_gets_the_sku_of_its_colour_and_size(api: TestClient, conn: psycopg.Connection) -> None:
+    uid, pid, vid, sku = _rascunho(api, conn)
+    codigo = conn.execute("SELECT codigo FROM sku WHERE id = %s", (sku,)).fetchone()[0]  # type: ignore[index]
+    corpo = {"sku_codigo": codigo, "cor": "azbr", "qtd": 1, "preco_unit": "1"}
+    assert api.post(f"/api/versoes/{vid}/linhas", headers=h(uid), json={**corpo, "tamanho": "TL"}).status_code == 201
+    r = api.post(f"/api/versoes/{vid}/linhas", headers=h(uid), json={**corpo, "tamanho": "3X"})
+    assert r.status_code == 422 and "não há SKU" in r.json()["erro"]
+    assert [x["sku"] for x in api.get(f"/api/propostas/{pid}", headers=h(uid)).json()["linhas"]] == ["26LC012COAZBRTL"]
 
 
 def test_pe107_other_commercial_cannot_edit(api: TestClient, conn: psycopg.Connection) -> None:
@@ -309,7 +321,7 @@ def test_grid_limits_and_duplicate_sizes(api: TestClient, conn: psycopg.Connecti
     def post(qs: dict[str, int]) -> int:
         return api.post(f"/api/versoes/{vid}/grelha", headers=h(uid), json={
             "sku_codigo": codigo, "cor": "AZBR", "preco_unit": "1", "quantidades": qs, "revisao": rev}).status_code
-    assert post({"S": 1, "s": 2}) == 422                                  # o mesmo tamanho em duas grafias
+    assert post({"TS": 1, "ts": 2}) == 422                                  # o mesmo tamanho em duas grafias
     assert post({f"T{i}": 1 for i in range(31)}) == 422                   # demasiadas entradas
     assert post({"S": 10**12}) == 422
     assert post({"S": -1}) == 422
@@ -344,3 +356,56 @@ def test_edit_of_a_sent_version_is_a_clean_conflict(api: TestClient, conn: psyco
     r = api.post(f"/api/versoes/{vid}/grelha", headers=h(uid), json={
         "sku_codigo": codigo, "cor": "AZBR", "preco_unit": "1", "quantidades": {"S": 1}, "revisao": rev})
     assert r.status_code == 409 and "rascunho" in r.json()["erro"]
+
+
+def test_the_list_never_hides_a_commercials_older_proposals(api: TestClient, conn: psycopg.Connection) -> None:
+    """O limite da lista aplica-se ao que a pessoa vê e procura, não às propostas da empresa toda."""
+    ana, rui, admin = (novo_utilizador(conn, p) for p in (Papel.COMERCIAL, Papel.COMERCIAL, Papel.ADMINISTRACAO))
+    cli = novo_cliente(conn)
+    velha = api.post("/api/propostas", json={"cliente_id": cli}, headers=h(ana.id)).json()
+    outro = conn.execute("INSERT INTO cliente (nome) VALUES ('Muitas 100% Lda') RETURNING id").fetchone()
+    assert outro
+    conn.execute("INSERT INTO proposta (numero, cliente_id, comercial_id)"
+                 " SELECT 'LAC-P-2020-' || lpad(g::text, 4, '0'), %s, %s FROM generate_series(1, 305) g", (outro[0], rui.id))
+    assert [p["id"] for p in api.get("/api/propostas", headers=h(ana.id)).json()] == [velha["id"]]
+    assert [p["id"] for p in api.get("/api/propostas", params={"q": velha["numero"].lower()},
+                                     headers=h(admin.id)).json()] == [velha["id"]]
+    estado = api.get("/api/propostas", headers=h(ana.id)).json()[0]["estado"]
+    assert velha["id"] in [p["id"] for p in api.get("/api/propostas", params={"estado": estado, "q": "clube"},
+                                                    headers=h(admin.id)).json()]
+    assert len(api.get("/api/propostas", headers=h(admin.id)).json()) == 300
+    assert len(api.get("/api/propostas", params={"q": "100%"}, headers=h(admin.id)).json()) == 300
+    assert api.get("/api/propostas", params={"q": "1_0% "}, headers=h(admin.id)).json() == []       # % e _ são texto
+
+
+def test_every_answer_has_the_security_headers(api: TestClient) -> None:
+    for caminho in ("/", "/app.js", "/api/me", "/healthz"):
+        r = api.get(caminho)
+        politica = r.headers["content-security-policy"]
+        assert "default-src 'self'" in politica and "frame-ancestors 'none'" in politica
+        assert "script-src" not in politica                                       # nada de 'unsafe-inline' em scripts
+        assert r.headers["x-content-type-options"] == "nosniff" and r.headers["referrer-policy"] == "no-referrer"
+    assert api.get("/api/me").headers["cache-control"] == "no-store"              # dados de clientes fora da cache
+
+
+def test_oversized_bodies_are_refused_before_being_read(api: TestClient, conn: psycopg.Connection) -> None:
+    ana = novo_utilizador(conn, Papel.COMERCIAL)
+    grande = b'{"email": "' + b"a" * 1_100_000 + b'"}'
+    tipo = {"Content-Type": "application/json", "X-Requested-With": "lacatoni"}
+    r = api.post("/api/auth/entrar", content=grande, headers=tipo)
+    assert r.status_code == 413 and r.headers["x-request-id"]
+
+    def aos_bocados() -> Iterator[bytes]:                                         # sem Content-Length
+        for _ in range(12):
+            yield b" " * 100_000
+    assert api.post("/api/propostas", content=aos_bocados(), headers={**tipo, **h(ana.id)}).status_code == 413
+
+
+def test_a_stuck_query_does_not_hold_the_app(api: TestClient, conn: psycopg.Connection) -> None:
+    from lacatoni_ops.web.comum import get_conn
+    pedido = get_conn()
+    ligacao = next(pedido)
+    for chave in ("statement_timeout", "idle_in_transaction_session_timeout"):
+        valor = ligacao.execute("SELECT setting::int FROM pg_settings WHERE name = %s", (chave,)).fetchone()
+        assert valor and 0 < valor[0] <= 60_000
+    pedido.close()
