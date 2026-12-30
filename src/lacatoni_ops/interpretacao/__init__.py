@@ -1,6 +1,7 @@
 """Interpretação de mensagens (F3 e F4): porta do LLM, contrato de saída, validação determinística, veto, custos
 e revisão por uma pessoa. Só se vê com a flag `llm.assistido` ligada: no shadow nada disto é visível."""
 from .contrato import Intent, OperacaoSugerida, PersonalizacaoSugerida, Sugestao, esquema, ler_sugestao
+from .contrato_pedido import ExtracaoPedido, LinhaPedido, QuantidadeTamanho, esquema_pedido, ler_extracao
 from .custos import (
     EstadoOrcamento,
     Limites,
@@ -12,6 +13,7 @@ from .custos import (
 )
 from .gemini import InterpretadorGemini, PlanoGemini, QuotaGemini, gemini_do_ambiente
 from .mensagens import interpretar_ingerida, recalcular
+from .pedido import FLAG_AGENTE, Indisponivel, ResultadoExtracao, extrair_pedido, montar_pedido_novo
 from .porta import (
     VERSAO_PROMPT,
     ErroDoFornecedor,
@@ -24,6 +26,7 @@ from .porta import (
     RespostaFornecedor,
 )
 from .pseudonimos import Pseudonimizador, pseudonimizar, repor
+from .quota import QuotaPartilhada, apagar_quota_antiga
 from .revisao import (
     FLAG_ASSISTIDO,
     DecisaoItem,
@@ -50,7 +53,9 @@ from .validacao import Relatorio, ResultadoOperacao, validar
 from .veto import recall_aprovacao, texto_proprio, vetos_de_aprovacao, vetos_do_texto
 
 __all__ = [
-    "InterpretadorGemini", "PlanoGemini", "QuotaDiariaEsgotada", "QuotaGemini", "gemini_do_ambiente",
+    "FLAG_AGENTE", "ExtracaoPedido", "Indisponivel", "LinhaPedido", "QuantidadeTamanho", "ResultadoExtracao",
+    "esquema_pedido", "extrair_pedido", "ler_extracao", "montar_pedido_novo",
+    "InterpretadorGemini", "PlanoGemini", "QuotaDiariaEsgotada", "QuotaGemini", "QuotaPartilhada", "apagar_quota_antiga", "gemini_do_ambiente",
     "VERSAO_PROMPT", "ErroDoFornecedor", "EstadoOrcamento", "FornecedorIndisponivel", "Intent", "Interpretacao",
     "InterpretadorFalso", "InterpretadorMensagens", "LimitadorConcorrencia", "Limites", "OperacaoSugerida",
     "OrcamentoEsgotado", "PedidoInterpretacao", "PersonalizacaoSugerida", "PrecoModelo", "Pseudonimizador",

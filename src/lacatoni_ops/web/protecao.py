@@ -14,7 +14,7 @@ _KB, _MB = 1024, 1024 * 1024
 # a primeira regra que serve; os ficheiros vão em base64 (mais um terço do tamanho)
 LIMITES: tuple[tuple[re.Pattern[str], int], ...] = (
     (re.compile(r"^/api/auth/"), 64 * _KB),                               # sem sessão: o mais apertado
-    (re.compile(r"^/api/.*/entregar$"), 36 * _MB),                        # maquetes: 25 MB de ficheiro
+    (re.compile(r"^/api/design/tarefas/\d+/maquete$"), 36 * _MB),          # maquetes: 25 MB de ficheiro
     (re.compile(r"^/api/(.*/csv|precos|adocao)/|^/bridge/"), 9 * _MB),    # CSV e leituras do Sage
 )
 LIMITE = _MB

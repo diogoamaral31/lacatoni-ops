@@ -10,6 +10,7 @@ import psycopg
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from lacatoni_ops import agente as ag
 from lacatoni_ops import catalogo as cat
 from lacatoni_ops import comunicacao as cm
 from lacatoni_ops import ingestao as ing
@@ -22,12 +23,13 @@ router = APIRouter(prefix="/api")
 
 
 # ------------------------------------------------------------------ triagem
-def _item(i: ing.ItemTriagem, nomes: dict[int, str]) -> dict[str, Any]:
+def _item(i: ing.ItemTriagem, nomes: dict[int, str], pedidos: dict[int, dict[str, Any]]) -> dict[str, Any]:
     return {"id": i.id, "remetente": i.remetente, "assunto": i.assunto, "corpo": i.corpo,
             "recebida_em": i.recebida_em.isoformat(), "estado": i.estado, "aviso": i.aviso, "filtro": i.filtro,
             "proposta_id": i.proposta_id,
             "clientes_sugeridos": [{"id": c, "nome": nomes.get(c, "")} for c in i.clientes_sugeridos],
             "propostas_sugeridas": [{"id": p, "numero": n} for p, n in i.propostas_sugeridas],
+            "pedido": pedidos.get(i.id),          # PE-612: o que o agente leu, se o pedido for de quem vê
             "anexos": [{"nome": n, "aviso": a} for n, a in i.anexos]}
 
 
@@ -36,7 +38,8 @@ def triagem(conn: Conn, u: User, estado: str = "por_triar") -> list[dict[str, An
     itens = ing.listar_triagem(conn, u, estado=estado)
     nomes: dict[int, str] = dict(conn.execute("SELECT id, nome FROM cliente WHERE id = ANY(%s)",
                                               (sorted({c for i in itens for c in i.clientes_sugeridos}),)).fetchall())
-    return [_item(i, nomes) for i in itens]
+    pedidos = ag.pedidos_das_mensagens(conn, u, [i.id for i in itens])
+    return [_item(i, nomes, pedidos) for i in itens]
 
 
 class Associar(BaseModel):

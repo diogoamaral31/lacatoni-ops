@@ -70,6 +70,7 @@ from .personalizacoes import (
     RelatorioPersonalizacoes,
     validar_personalizacoes,
 )
+from .praticados import preco_praticado, registar_preco_praticado
 from .precos import (
     ImportacaoInvalida,
     PrecoRequerAprovacao,
@@ -126,6 +127,7 @@ __all__ = [
     "Aviso", "Divergencia", "ImportacaoInvalida", "PreVisualizacao", "PrecoRequerAprovacao",
     "PrecoSugerido", "RelatorioPersonalizacoes", "aplicar_preco_de_tabela", "definir_preco_linha",
     "importar_precos", "pre_visualizar", "preco_para", "validar_personalizacoes",
+    "preco_praticado", "registar_preco_praticado",
     "ClienteSage", "ResultadoImportacao", "adicionar_contacto", "adicionar_dominio",
     "cliente_sem_codigo_sage", "contactos_do_cliente", "clientes_sem_codigo_sage", "contacto_pode_aprovar",
     "importar_clientes", "sugerir_clientes_por_email", "sugerir_clientes_por_emails",

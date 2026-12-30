@@ -24,7 +24,12 @@ MAPA = {
 MAX_TENTATIVAS = 5
 
 
+PRONTA = ("pronta_a_enviar", "comercial", "Pronta a enviar")
+
+
 def _corpo(tipo: str, assunto: str, numero: str | None, dados: dict[str, Any]) -> str:
+    if tipo == "maquete_entregue" and dados.get("ultima"):
+        return f"Chegou a última maquete da proposta {numero}. Revê a proposta e envia-a ao cliente."
     base = f"{assunto} na proposta {numero}."
     if tipo == "excecao_sage" and dados.get("mensagem"):
         return f"{base} {dados['mensagem']}"
@@ -50,7 +55,8 @@ def projetar_notificacoes(conn: psycopg.Connection) -> int:
         for eid, tipo, pid, numero, comercial, dados in rows:
             if tipo == "skus_gerados" and not guardrail:
                 continue
-            ntipo, papel, assunto = MAPA[tipo]
+            # PE-609: a última maquete da proposta avisa "Pronta a enviar", uma vez (é a notificação dessa entrega)
+            ntipo, papel, assunto = PRONTA if tipo == "maquete_entregue" and dados.get("ultima") else MAPA[tipo]
             criadas += conn.execute(
                 "INSERT INTO notificacao (chave, tipo, proposta_id, destinatario_papel, destinatario_id,"
                 " assunto, corpo) VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (chave) DO NOTHING",

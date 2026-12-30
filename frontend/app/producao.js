@@ -24,7 +24,7 @@ async function producaoPagina() {
     <div class="card"><h2>Fila de encomendas</h2>${emCurso.length ? `<table><tr><th class="num">#</th><th>Encomenda</th><th>Cliente</th><th>Estado</th><th class="num">Embaladas</th><th>Criada</th>${planeia ? "<th>Posição</th>" : ""}</tr>
       ${emCurso.map(linhaOrdem).join("")}</table>` : '<div class="empty">Nenhuma encomenda em curso.</div>'}
       ${outras.length ? `<h2 style="margin-top:16px">Concluídas e suspensas</h2><table>${outras.map(linhaOrdem).join("")}</table>` : ""}</div>`;
-  $$(".tab[data-a]").forEach(t => { t.onclick = () => { AREA = t.dataset.a; producaoPagina(); }; });
+  separadores($("#main"), t => { AREA = t.dataset.a; producaoPagina(); });
   $$("tr.lk").forEach(t => { t.style.cursor = "pointer"; t.onclick = e => { if (e.target.tagName !== "INPUT") location.hash = "#/producao/" + t.dataset.o; }; });
   $$("#carteira [data-c]").forEach(b => b.onclick = () => agir(async () => {
     const q = +b.parentElement.querySelector("input").value;

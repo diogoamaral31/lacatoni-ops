@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import lru_cache
-from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -16,6 +15,7 @@ from lacatoni_ops import comercial as com
 from lacatoni_ops import ingestao as ing
 from lacatoni_ops import interpretacao as inter
 from lacatoni_ops.platform.authz import Acao, exigir, exigir_dono
+from lacatoni_ops.platform.db import database_url
 from lacatoni_ops.platform.segredos import SegredoEmFalta, em_producao, ler_segredo
 from lacatoni_ops.platform.storage import armazem_do_ambiente
 
@@ -23,7 +23,6 @@ from .comum import Conn, User, proposta_ou_404
 
 router = APIRouter(prefix="/api/experiencia")
 CAIXA = "experiencias@lacatoni.local"
-QUOTA = Path("golden/quota-gemini.json")        # a mesma conta do comando `interpretacao.gravar`
 GRATIS = inter.PrecoModelo(Decimal(0), Decimal(0))
 MOTIVOS = {"QuotaDiariaEsgotada": "a quota gratuita de hoje acabou: há mais amanhã, por volta das 8h",
            "FornecedorIndisponivel": "a Google não respondeu a tempo: tentar daqui a um minuto",
@@ -39,7 +38,7 @@ def disponivel() -> bool:
 
 @lru_cache(maxsize=1)
 def interpretador() -> inter.InterpretadorMensagens:
-    return inter.gemini_do_ambiente(ficheiro_quota=QUOTA)     # um só, para os limites por minuto valerem para todos
+    return inter.gemini_do_ambiente(url_quota=database_url())   # a quota conta-se na base: vale para todos os processos
 
 
 class _UmEmail:

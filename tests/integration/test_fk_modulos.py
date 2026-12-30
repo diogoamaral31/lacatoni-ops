@@ -20,10 +20,10 @@ TABELA_MODULO = {
     "prefixo": "catalogo", "artigo_sage": "catalogo",
     "sage_sync": "sage", "sage_comando": "sage", "sage_comando_dependencia": "sage", "sage_dispositivo": "sage",
     "sage_leitura": "sage", "proposta_em_curso": "adocao", "uso_semana": "adocao", "proposta_sage_erro": "comercial", "proposta_producao_concluida": "comercial", "ordem_producao": "producao", "ordem_item": "producao", "operacao": "producao", "movimento_producao": "producao", "sage_heartbeat": "sage",
-    "tabela_preco": "comercial", "preco": "comercial", "cliente_prefixo": "comercial",
+    "tabela_preco": "comercial", "preco": "comercial", "preco_praticado": "comercial", "cliente_prefixo": "comercial",
     "pesquisa_artigo": "catalogo", "artigo_pai": "catalogo", "artigo_malha": "catalogo",
     "artigo_cor": "catalogo", "notificacao": "comunicacao", "envio_versao": "comunicacao", "design_tarefa": "design", "design_anexo": "design",
-    "kpi_baseline": "kpi", "kpi_verificacao": "kpi", "mapeamento_csv": "ingestao", "interpretacao": "interpretacao", "caixa_email": "ingestao", "caixa_pasta": "ingestao", "mensagem": "ingestao", "mensagem_caixa": "ingestao", "mensagem_anexo": "ingestao", "associacao_erro": "ingestao", "llm_uso": "interpretacao", "molde_tamanho": "catalogo", "notificacao_inapp": "comunicacao", "notificacao_email": "comunicacao", "sugestao_decisao": "interpretacao", "sugestao_erro": "interpretacao", "sugestao_resposta": "interpretacao", "preferencia_canal": "comunicacao", "pipeline_limiar": "pipeline", "maquete": "design", "maquete_alteracao": "design", "versao_maquete": "design",
+    "kpi_baseline": "kpi", "kpi_verificacao": "kpi", "mapeamento_csv": "ingestao", "interpretacao": "interpretacao", "caixa_email": "ingestao", "caixa_pasta": "ingestao", "mensagem": "ingestao", "mensagem_caixa": "ingestao", "mensagem_anexo": "ingestao", "associacao_erro": "ingestao", "llm_uso": "interpretacao", "llm_quota": "interpretacao", "pedido_agente": "agente", "pedido_agente_linha": "agente", "molde_tamanho": "catalogo", "notificacao_inapp": "comunicacao", "notificacao_email": "comunicacao", "sugestao_decisao": "interpretacao", "sugestao_erro": "interpretacao", "sugestao_resposta": "interpretacao", "preferencia_canal": "comunicacao", "pipeline_limiar": "pipeline", "maquete": "design", "maquete_alteracao": "design", "versao_maquete": "design",
 }
 
 

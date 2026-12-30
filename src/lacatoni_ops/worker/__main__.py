@@ -40,12 +40,13 @@ def main() -> None:
     armazem = armazem_do_ambiente()
     expiram = credenciais_do_ambiente(os.environ.get("LACATONI_CREDENCIAIS_EXPIRAM"))
     fonte = fonte_imap_do_ambiente() if os.environ.get("LACATONI_IMAP_HOST") else None
+    authserv_id = os.environ.get("LACATONI_AUTHSERV_ID") or None   # obrigatório em produção com IMAP (PE-602)
     correio = canal_email_do_ambiente() if os.environ.get("LACATONI_SMTP_HOST") else None
     while not parar.is_set():
         try:
             with psycopg.connect(database_url(), autocommit=True, connect_timeout=5) as conn:
                 canal = CanalPorPreferencia(conn, email=CanalInternoEmail(conn, correio) if correio else None)
-                r = ciclo(conn, canal=canal, armazem=armazem, expiram=expiram, fonte=fonte)
+                r = ciclo(conn, canal=canal, armazem=armazem, expiram=expiram, fonte=fonte, authserv_id=authserv_id)
             if r and (r.alertas or r.enviadas or r.falhadas or r.apagadas or r.erros):
                 LOG.info("ciclo", extra={"alertas": r.alertas, "enviadas": r.enviadas, "falhadas": r.falhadas, "apagadas": r.apagadas,
                                          "erros": "; ".join(r.erros)})

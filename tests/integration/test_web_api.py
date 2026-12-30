@@ -409,3 +409,34 @@ def test_a_stuck_query_does_not_hold_the_app(api: TestClient, conn: psycopg.Conn
         valor = ligacao.execute("SELECT setting::int FROM pg_settings WHERE name = %s", (chave,)).fetchone()
         assert valor and 0 < valor[0] <= 60_000
     pedido.close()
+
+
+def test_a_mockup_of_several_megabytes_is_accepted(api: TestClient, conn: psycopg.Connection) -> None:
+    """A entrega de maquetes aceita até 25 MB de ficheiro; o limite de 1 MB das outras rotas não se aplica aqui."""
+    from lacatoni_ops.web.protecao import limite_do_corpo
+
+    assert limite_do_corpo("/api/design/tarefas/7/maquete") >= 34 * 1024 * 1024
+    assert limite_do_corpo("/api/design/tarefas/7/alteracao") == 1024 * 1024
+    for rota in ("/api/versoes/3/csv/importar", "/api/precos/importar", "/api/adocao/importar"):
+        assert limite_do_corpo(rota) >= 8 * 1024 * 1024, rota
+
+
+def test_skus_are_never_generated_on_an_unconfirmed_sage_check_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Falha fechado: sem LACATONI_SAGE_VERIFICADO, só desenvolvimento e testes assumem o Sage verificado (PE-203)."""
+    from lacatoni_ops.web.app import sage_verificado
+
+    monkeypatch.delenv("LACATONI_SAGE_VERIFICADO", raising=False)
+    monkeypatch.setenv("LACATONI_ENV", "prod")
+    assert sage_verificado() is False
+    monkeypatch.setenv("LACATONI_ENV", "dev")
+    assert sage_verificado() is True
+    monkeypatch.setenv("LACATONI_SAGE_VERIFICADO", "0")
+    assert sage_verificado() is False
+
+
+def test_sizes_come_in_their_own_order_not_by_code(api: TestClient, conn: psycopg.Connection) -> None:
+    ana = novo_utilizador(conn, Papel.COMERCIAL)
+    for i, (codigo, nome) in enumerate((("XS", "XS"), ("MM", "M"), ("LL", "L"), ("XL", "XL"))):
+        adicionar_valor(conn, "tamanho", codigo, nome, ordem=i)
+    tamanhos = api.get("/api/catalogos", headers=h(ana.id)).json()["tamanho"]
+    assert [t["codigo"] for t in tamanhos] == ["XS", "MM", "LL", "XL"]

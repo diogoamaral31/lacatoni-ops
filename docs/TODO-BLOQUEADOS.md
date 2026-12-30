@@ -48,7 +48,7 @@ Congelar alterações ao servidor Sage e à app de produção até lá.
 | :--- | :--- |
 | Login | Próprio (ADR-0005): palavra-passe, e app autenticadora para a administração. O de desenvolvimento (`X-Utilizador`, `LACATONI_DEV_LOGIN=1`) é recusado em produção. |
 | Enviar | Sem `LACATONI_SMTP_HOST`, regista o envio com um Message-ID de desenvolvimento (em memória); com ele, envia pelo servidor de email. Em produção sem SMTP, recusa. |
-| Gerar SKUs | `LACATONI_SAGE_VERIFICADO=1` por omissão (a verificação no Sage é do PE-203). |
+| Gerar SKUs | Em desenvolvimento assume-se o Sage verificado; em produção não se geram SKUs até à verificação real (PE-203). |
 | Pesquisa de artigos | Cada pesquisa fica registada (é pré-condição do pedido de artigo novo): carregar em "Pesquisar" cria registo. O catálogo vem do Sage sincronizado; no seed há 4 artigos de exemplo. |
 | Maquetes | Upload em base64 por JSON (sem `python-multipart`); descarga sempre como anexo. Sem pré-visualização inline (por regra C21). |
 | Testes de browser | `tests/e2e/` (Chromium), no CI e com `docker compose --profile e2e run --rm e2e`. Cobrem a entrada (dev, e palavra-passe com app autenticadora), o menu de cada papel, proposta e linha, maquete/troca/cancelamento, comparação entre versões, abandono de uma alteração, rejeição e correção de um SKU, aprovação de SKUs, envio e resposta do cliente, preços, importação de CSV, prefixos de um cliente e utilizadores. Ficam de fora: catálogos e triagem (só se abrem). |

@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from lacatoni_ops.platform.segredos import em_producao, ler_segredo
@@ -50,6 +50,14 @@ PLANOS = {MODELO_OMISSAO: PlanoGemini(15, 250_000, 500), "gemini-3.8-flash": Pla
 # A Google recusa esquemas com muitos limites; `ler_sugestao` verifica-os na resposta.
 _FORA_DO_ESQUEMA = frozenset({"$defs", "title", "default", "minLength", "maxLength", "maxItems", "minimum", "maximum"})
 _PENSAR = {MODELO_OMISSAO: "minimal"}           # os outros modelos não têm "minimal"
+
+
+class Quota(Protocol):
+    """Quem conta os pedidos: `QuotaGemini` (num processo, para a gravação offline) ou `QuotaPartilhada` (no Postgres)."""
+
+    def pedir(self, tokens: int) -> None: ...
+
+    def acabou(self) -> None: ...
 
 
 class QuotaGemini:
@@ -142,7 +150,7 @@ def _erro(estado: int, corpo: bytes) -> tuple[str, bool, float]:
 
 
 class InterpretadorGemini:
-    def __init__(self, chave: str, modelo: str = MODELO_OMISSAO, *, quota: QuotaGemini, base: str = BASE,
+    def __init__(self, chave: str, modelo: str = MODELO_OMISSAO, *, quota: Quota, base: str = BASE,
                  tempo_limite: float = 60) -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", modelo):
             raise ValueError("nome de modelo inválido")
@@ -192,7 +200,9 @@ class InterpretadorGemini:
 
 
 def gemini_do_ambiente(env: Mapping[str, str] | None = None, *, modelo: str | None = None,
-                       ficheiro_quota: Path | None = None) -> InterpretadorGemini:
+                       ficheiro_quota: Path | None = None, url_quota: str | None = None) -> InterpretadorGemini:
+    """Com `url_quota` (a base de dados), a quota é partilhada por todos os processos (PE-603); sem ela, conta-se neste
+    processo e, com `ficheiro_quota`, num ficheiro (a gravação offline, `interpretacao.gravar`)."""
     e = env if env is not None else os.environ
     if em_producao(e):
         raise ValueError("o plano gratuito do Gemini não serve para produção: a Google pode usar o que lhe é enviado")
@@ -202,4 +212,8 @@ def gemini_do_ambiente(env: Mapping[str, str] | None = None, *, modelo: str | No
     nome = modelo or e.get("LACATONI_LLM_MODELO") or MODELO_OMISSAO
     if nome not in PLANOS:
         raise ValueError(f"modelo sem limites conhecidos: {nome}. Conhecidos: {', '.join(PLANOS)}")
-    return InterpretadorGemini(chave, nome, quota=QuotaGemini(PLANOS[nome], modelo=nome, ficheiro=ficheiro_quota))
+    from .quota import QuotaPartilhada  # aqui: o módulo da quota importa o plano deste
+
+    quota: Quota = (QuotaPartilhada(PLANOS[nome], modelo=nome, url=url_quota) if url_quota
+                    else QuotaGemini(PLANOS[nome], modelo=nome, ficheiro=ficheiro_quota))
+    return InterpretadorGemini(chave, nome, quota=quota)

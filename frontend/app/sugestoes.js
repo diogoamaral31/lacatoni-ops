@@ -34,10 +34,10 @@ async function sugestoes() {
   const [itens, propostas] = await Promise.all([api("/sugestoes"), ME.experimentar_llm ? api("/propostas?estado=aguarda_cliente") : []]);
   $("#main").innerHTML = `<h1>Sugestões</h1><p class="sub">O que a app percebeu dos emails dos teus clientes. Nada muda na proposta sem a tua decisão.</p>
     <div class="card">${itens.length ? `<table><tr><th>Proposta</th><th>Cliente</th><th>Leitura</th><th>Email</th><th>Recebido</th></tr>
-    ${itens.map(i => `<tr class="link" data-id="${i.id}"><td class="mono">${esc(i.numero)}</td><td>${esc(i.cliente)}</td><td>${pill(i.intent, INTENCAO)}${i.operacoes ? ` <span class="small mut">${i.operacoes} operação(ões)</span>` : ""}</td>
+    ${itens.map(i => `<tr class="link" data-id="${i.id}"><td class="mono"><a href="#/sugestoes/${i.id}">${esc(i.numero)}</a></td><td>${esc(i.cliente)}</td><td>${pill(i.intent, INTENCAO)}${i.operacoes ? ` <span class="small mut">${i.operacoes} operação(ões)</span>` : ""}</td>
       <td>${esc(i.assunto)}<div class="small mut">${esc(i.remetente)}</div></td><td class="mut">${dt(i.recebida_em)}</td></tr>`).join("")}</table>` : '<div class="empty">Nenhuma sugestão à espera.</div>'}</div>${propostas.length ? experimentarHtml(propostas) : ""}`;
   if (propostas.length) ligarExperimentar();
-  $$("tr.link").forEach(r => { r.onclick = () => { location.hash = "#/sugestoes/" + r.dataset.id; }; });
+  linhasLigacao("#/sugestoes/");
 }
 
 function decisaoHtml(tipo, i, valida, editavel) {

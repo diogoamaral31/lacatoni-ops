@@ -40,6 +40,8 @@ class Acao(StrEnum):
     PLANEAR_PRODUCAO = "planear_producao"
     REGISTAR_FATURA = "registar_fatura"   # opção A do ADR-0006: a fatura foi criada no Sage por uma pessoa
     VER_KPIS = "ver_kpis"                 # indicadores da empresa toda (privilégio mínimo: não é do comercial)
+    VER_PEDIDOS = "ver_pedidos"           # ADR-0007: os rascunhos do agente (o comercial só os seus)
+    CONFIRMAR_PEDIDO = "confirmar_pedido"  # só o comercial: a confirmação cria a proposta em seu nome
 
 
 P = Papel
@@ -69,10 +71,14 @@ MATRIZ: dict[Acao, frozenset[Papel]] = {
     A.PLANEAR_PRODUCAO: frozenset({P.PLANEAMENTO, P.ADMINISTRACAO}),
     A.REGISTAR_FATURA: frozenset({P.PLANEAMENTO, P.ADMINISTRACAO}),
     A.VER_KPIS: frozenset({P.PLANEAMENTO, P.ADMINISTRACAO}),
+    A.VER_PEDIDOS: frozenset({P.COMERCIAL, P.ADMINISTRACAO}),
+    A.CONFIRMAR_PEDIDO: frozenset({P.COMERCIAL}),
 }
 
 # Quem vê propostas de qualquer comercial (o comercial só vê as suas).
 VE_TODAS_AS_PROPOSTAS = frozenset({P.DESIGN, P.VALIDADOR_SKU, P.PLANEAMENTO, P.ADMINISTRACAO})
+# Quem vê os pedidos do agente de qualquer comercial (menos os das caixas pessoais de outras pessoas).
+VE_TODOS_OS_PEDIDOS = frozenset({P.ADMINISTRACAO})
 
 
 class Recusado(PermissionError):

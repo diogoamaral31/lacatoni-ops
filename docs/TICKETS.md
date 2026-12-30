@@ -21,8 +21,9 @@
 | **F3 · LLM em shadow** | PE-301 a PE-315 (15 · 44) | Pelo **limite inferior do IC a 95 %**: KI1 ≥ 95 %, KI2 ≥ 90 % corpo e PDF (`doc`) · CSV 100 % por testes de propriedades · KI3 com 0 erros no conjunto adversarial · n mínimo por intenção e formato · D16 revisto (PE-313) |
 | **F4 · LLM assistido** | PE-401 a PE-405 (5 · 13) | KI4 ≥ 70 % pelo limite inferior do IC, n ≥ 100 (`doc`) · KI5 = 0 por auditoria aleatória |
 | **F5 · Canais e autonomia** | PE-501 a PE-503 (3 · 9) | Critério KN4 cumprido antes de desligar a guardrail |
+| **F6 · Agente de pedidos** | PE-601 a PE-615 (15 · 33) | O E2E "o comercial confirma o rascunho e a Design recebe a tarefa" passa · com a flag desligada, nada muda · KI4 medido nos pedidos novos antes de ligar o agente para os comerciais ([ADR-0007](adr/0007-agente-de-pedidos.md)) |
 
-**Total:** 79 tickets, ~292 dias ideais de uma pessoa (a v0.1 tinha 63 e ~207), sem contar esperas (piloto, 2 semanas de cutover, 4 semanas de shadow, e ~15 dias de esperas externas: Sage, IT, M365). O aumento vem de tickets em falta (operação, segurança, adoção, contrato) e da reestimativa dos tickets `XL`.
+**Total:** 94 tickets, ~325 dias ideais de uma pessoa (a v0.1 tinha 63 e ~207; a F6 juntou 15 e ~33), sem contar esperas (piloto, 2 semanas de cutover, 4 semanas de shadow, e ~15 dias de esperas externas: Sage, IT, M365). O aumento vem de tickets em falta (operação, segurança, adoção, contrato) e da reestimativa dos tickets `XL`.
 
 **Calendário** (estimativa: 65 % de foco, 21 dias úteis por mês, arranque em jan de 2027, 2 pessoas = ×1,7):
 
@@ -934,7 +935,169 @@ Encontrados ao decompor o documento e ao cruzá-lo com o `gestao-producao-lacato
 
 ---
 
-## 10. Rastreabilidade
+## 10. F6 · Agente de pedidos
+
+O desenho está no [ADR-0007](adr/0007-agente-de-pedidos.md). O LLM só classifica e extrai, e todas as decisões são determinísticas. O comercial confirma o rascunho e envia a proposta.
+
+Os tickets PE-601 a PE-605 não alteram nada que se veja. Os tickets PE-606 a PE-612 ficam atrás da flag `agente.pedidos`.
+
+### PE-601 · Fila com dono
+`P0` · `S` · Depende de: — · KPI: KS2
+
+**Aceitação**
+- [x] O `claim` devolve `Job.dono` e aceita um lease por fila.
+- [x] `complete`, `fail`, `renovar` e `adiar` exigem o `dono` e devolvem `bool`. Quem perdeu o lease não altera nada.
+- [x] `adiar` não gasta tentativa.
+- [x] Muitos jobs com as tentativas esgotadas não fazem rebentar a pilha (o `claim` usa um ciclo em vez de recursão).
+- [x] A migração `0029` é expand-only e os testes antigos da fila continuam verdes.
+
+### PE-602 · Entrada segura
+`P0` · `S` · Depende de: PE-315
+
+**Aceitação**
+- [x] O ciclo do worker passa o `authserv_id`. Em produção, recusa ler IMAP real sem ele.
+- [x] Um `In-Reply-To` vindo de um remetente que não é contacto só gera uma sugestão de associação; não associa.
+- [x] Coluna `caixa_email.sintetica`: só as caixas marcadas podem chegar a um fornecedor gratuito.
+
+### PE-603 · Quota do LLM partilhada
+`P0` · `S` · Depende de: — · KPI: KI8
+
+**Aceitação**
+- [x] `llm_quota` em Postgres, com reserva atómica por minuto e por dia. Duas ligações juntas nunca passam de 15 pedidos por minuto.
+- [x] Um 429 PerDay marca a quota esgotada até à meia-noite do Pacífico.
+- [x] A reserva conta mesmo que o job faça rollback.
+- [x] A app e o agente usam a tabela. O ficheiro JSON fica só para a gravação offline (`interpretacao.gravar`).
+
+### PE-604 · Consumidor genérico
+`P0` · `S` · Depende de: PE-601
+
+**Aceitação**
+- [x] O efeito e o `complete` correm na mesma transação. Se o lease se perdeu, o efeito é desfeito.
+- [x] Um erro transitório adia o job sem gastar tentativa. Um erro definitivo falha-o com backoff.
+- [x] O consumidor para ao receber um sinal sem perder o job em curso.
+- [x] Nenhuma transação fica aberta durante uma chamada HTTP.
+
+### PE-605 · Contrato de extração do pedido
+`P0` · `M` · Depende de: PE-307, PE-603 · KPI: KI1, KI2
+
+**Aceitação**
+- [x] `ExtracaoPedido` tem `classe`, `confianca`, `linhas`, `prazo_texto` e `notas_design`, todos com limites de tamanho.
+- [x] Os campos proibidos (`preco`, `sku`, `cliente_id`, `proposta_id`, `aprovar`…) são descartados e listados.
+- [x] Os nomes e os emails não chegam ao fornecedor.
+- [x] Com as flags desligadas, o fornecedor não é chamado.
+- [x] Perante 429, 5xx ou quota esgotada, levanta `Indisponivel(ate=…)` em vez de gravar `sem_sugestao`.
+
+### PE-606 · Módulo `agente`: semeador e extração
+`P0` · `M` · Depende de: PE-602, PE-604, PE-605
+
+**Aceitação**
+- [x] Cada mensagem gera um pedido e um job. Semear duas vezes não duplica nada.
+- [x] Não entram: mensagens não autenticadas; mensagens de caixas reais quando o fornecedor é gratuito; nada com a flag desligada.
+- [x] Com a quota esgotada, o pedido fica `por_classificar` e é repetido mais tarde.
+- [x] Repetir um job depois de perder o lease não duplica linhas.
+- [x] `agente` está em `DEPENDENCIES` (sem `comunicacao`) e as tabelas novas estão em `TABELA_MODULO`.
+
+### PE-607 · Resolução determinística
+`P0` · `M` · Depende de: PE-606 · KPI: KN3
+
+**Aceitação**
+- [x] Os nomes de molde, malha, cor e tamanho só se aceitam por igualdade exata depois de normalizados (acentos, maiúsculas, plural simples). Se forem ambíguos, ficam `por_decidir`.
+- [x] O cliente resolve-se por um contacto ativo e exato de um remetente autenticado, de um cliente ativo (`contacto`). Sem contacto, um domínio que só corresponda a um cliente fica como sugestão (`dominio`), visível ao comercial, que confirma o rascunho. Se o domínio corresponder a dois clientes, ou a nenhum, o comercial escolhe.
+- [x] Código completo encontrado → `existente`. Sem candidatos → `novo`, com um briefing. Nos outros casos → `por_decidir`.
+- [x] Um SKU citado no texto é reconhecido por regex e validado.
+- [x] A resolução nunca chama o LLM.
+
+### PE-608 · Confirmação do rascunho e API
+`P0` · `M` · Depende de: PE-607 · KPI: KI4, KP4
+
+**Aceitação**
+- [x] Numa só transação, em nome do comercial, cria a proposta, as linhas, os pedidos de artigo e as tarefas de Design.
+- [x] Uma segunda confirmação ou uma revisão desatualizada dá 409 e não duplica nada. Uma falha a meio não deixa proposta.
+- [x] Estas situações impedem a confirmação:
+  - uma linha `por_decidir`;
+  - uma linha "novo" com candidatos e sem motivo;
+  - uma linha sem preço na tabela e sem preço escrito pelo comercial.
+- [x] Ações novas: `VER_PEDIDOS` (comercial, administração) e `CONFIRMAR_PEDIDO` (só comercial). A Design e o validador são recusados. Uma caixa pessoal de outra pessoa dá 404.
+- [x] `GET /api/pedidos/{id}/estado` responde com `Cache-Control: no-store`.
+- [x] O preço da tabela escolhe o escalão pela quantidade do artigo todo, a mesma do rascunho (`aplicar_preco_de_tabela(..., qtd_escalao=)`). Com a flag desligada, as rotas respondem 404.
+
+### PE-609 · Fase da proposta e avisos
+`P1` · `S` · Depende de: PE-608
+
+**Aceitação**
+- [x] A fase (`aguarda_maquete`, `pronta_a_enviar`, `enviada`) calcula-se a partir das tarefas e de `envio_versao` (o da última versão). Aparece na lista e no pedido; um pedido "Pronta a enviar" volta a "Por tratar".
+- [x] O pedido à Design leva o artigo, o briefing e o prazo. O prazo é a data lida do texto do cliente por regras fixas; na dúvida, a Design recebe só o texto.
+- [x] A última maquete avisa o comercial uma só vez: "Pronta a enviar", em vez de mais um "Maquete entregue".
+
+### PE-610 · Acessibilidade de base
+`P1` · `S` · Depende de: —
+
+**Aceitação**
+- [x] O modal tem `role=dialog`, prende o foco, fecha com Esc e devolve o foco a quem o abriu.
+- [x] Os separadores usam `role=tablist` e mudam-se com as setas. O toast é anunciado (`role=status`).
+- [x] As linhas clicáveis são ligações. Há `:focus-visible` e o `--warn` tem contraste ≥ 4,5:1 (as outras cores de texto também: o `--ok` e o `--acc` do tema claro escureceram).
+
+### PE-611 · Ecrãs Pedidos e confirmação
+`P0` · `M` · Depende de: PE-608, PE-610
+
+**Aceitação**
+- [x] A lista de pedidos mostra o estado em texto (não só por cor). Os filtros são botões `aria-pressed`. O polling só corre com a página visível.
+- [x] O ecrã de confirmação mostra o email original ao lado do rascunho:
+  - campos pré-preenchidos, com "o cliente escreveu: …";
+  - candidatos ou "Artigo novo", com briefing;
+  - um resumo do que vai ser criado e um só botão de confirmar (há também "Guardar" e "Descartar", secundários).
+- [x] E2E (com o interpretador simulado): o comercial confirma o rascunho e a Design recebe a tarefa.
+
+### PE-612 · Próximo passo, Design e triagem
+`P1` · `M` · Depende de: PE-609, PE-611
+
+**Aceitação**
+- [x] A proposta mostra um banner "Próximo passo" e uma linha temporal (`<ol>` com `aria-current="step"`).
+- [x] O ecrã da Design mostra:
+  - miniaturas das maquetes, a partir do endpoint de download;
+  - o prazo, com "atrasado" escrito em texto;
+  - o briefing.
+- [x] A triagem mostra a classe dada pelo agente e liga ao pedido (só a quem pode abrir esse pedido).
+
+### PE-613 · Identidade Lacatoni na app (prova de conceito)
+`P2` · `S` · Depende de: —
+
+**Aceitação**
+- [x] O logótipo (wordmark) aparece no login e no menu, com `role=img` e o nome "Lacatoni". Há um favicon.
+- [x] As cores vêm do site da marca: tinta `#1f1d1e`, fundo `#f5f4f0` (revisto em 2026-12-30: sempre tema claro), verde-menta `#64deab`. O texto tem contraste ≥ 4,5:1.
+- [x] Os tipos de letra (Bebas Neue, Inter e DM Mono, todos com licença OFL) são servidos pela própria app. Nenhum pedido sai para a Google (RGPD e CSP).
+- [ ] Trocar pelos ficheiros oficiais da marca quando a Lacatoni os enviar.
+
+### PE-614 · Preços praticados
+`P1` · `S` · Depende de: PE-608 · KPI: KN6
+
+**Aceitação**
+- [x] Um preço escrito pelo comercial para uma linha sem preço na tabela fica guardado em `preco_praticado`, com o artigo, o cliente, o preço, a pessoa e a data (e a proposta). O artigo é molde + malha + cor. Aceitar a sugestão também conta como preço praticado.
+- [x] O rascunho seguinte do mesmo artigo sugere o último preço praticado: primeiro o desse cliente; se não houver, o mais recente de qualquer cliente. A sugestão aparece marcada como tal e nunca vem do LLM. Muda com a cor, o molde, a malha ou o cliente.
+- [x] O comercial vê só os preços que já poderia ver nas propostas.
+
+### PE-615 · Distribuição e emails simulados
+`P0` · `S` · Depende de: PE-606
+
+**Aceitação**
+- [x] Um pedido que chega a uma caixa partilhada vai para o comercial ativo com menos trabalho pendente: pedidos por confirmar mais propostas ainda não enviadas. Em caso de empate, ganha quem recebeu um pedido há mais tempo. Um pedido que chega a uma caixa pessoal fica com o dono da caixa.
+- [x] Um conjunto de emails de encomenda inventados (`src/lacatoni_ops/agente/simulados.json`, sobre os dados de demonstração) cobre estes casos:
+  - artigo existente, citado pelo SKU;
+  - artigo existente, descrito por nome;
+  - artigo novo;
+  - mistura de artigos existentes e novos;
+  - um email que não é um pedido;
+  - um email ambíguo;
+  - personalização;
+  - remetente desconhecido.
+
+  Cada email traz a extração esperada e a decisão esperada por linha. Um intérprete simulado responde com a extração esperada, sem LLM nem quota.
+- [x] Um comando de desenvolvimento (`python -m lacatoni_ops.agente.simular`) põe esses emails numa caixa `sintetica`, pela ingestão a sério. Em produção é recusado. Com o agente desligado, pede para o ligar primeiro.
+- [x] O processo do agente (`python -m lacatoni_ops.agente`, serviço `agente` no compose de desenvolvimento) semeia e corre as duas filas. Escolhe o intérprete em `LACATONI_AGENTE_LLM` (`simulado` por omissão, ou `gemini`). Em produção não arranca.
+
+---
+
+## 11. Rastreabilidade
 
 | Origem | Tickets | KPI de prova |
 | :--- | :--- | :--- |
@@ -957,7 +1120,8 @@ Encontrados ao decompor o documento e ao cruzá-lo com o `gestao-producao-lacato
 | Degradação sem Bridge (P11) | PE-005, 120, 209 | KS1, KS6 |
 | D19 · referência proposta + versão; criar antes de anular | PE-004, 012, 201, 205, 206 | KS2 |
 | D20 · Bridge não confia cegamente na app | PE-012, 127, 202, 216 | KS2, KS4 |
-| D21 · LLM só sugere, aprovação autenticada | PE-307, 312, 314, 315, 401, 402 | KI3, KI5 |
+| D21 · LLM só sugere, aprovação autenticada | PE-307, 312, 314, 315, 401, 402, 605, 607, 608 | KI3, KI5 |
+| Agente de pedidos (ADR-0007) | PE-601 a 615 | KI4, KN3, KP4 |
 | D22 · escritor único | PE-201, 203, 211 | KS2 |
 | C20, C21 · remetente falso e anexos maliciosos | PE-306, 111, 315 | KI3, KI5 |
 | C22, C23 · cliente sem código Sage e proposta cancelada | PE-101, 104 | KN6 |

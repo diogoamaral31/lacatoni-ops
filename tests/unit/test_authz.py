@@ -28,7 +28,7 @@ def u(id_: int, *papeis: Papel, ativo: bool = True) -> Utilizador:
 # Matriz esperada, escrita à mão e independente da implementação (testa também as recusas).
 ESPERADO = {
     Papel.COMERCIAL: {Acao.CRIAR_PROPOSTA, Acao.EDITAR_PROPOSTA, Acao.ENVIAR_VERSAO,
-                      Acao.DECIDIR_VERSAO, Acao.VER_PROPOSTA},
+                      Acao.DECIDIR_VERSAO, Acao.VER_PROPOSTA, Acao.VER_PEDIDOS, Acao.CONFIRMAR_PEDIDO},
     Papel.DESIGN: {Acao.GERIR_TAREFA_DESIGN, Acao.VER_PROPOSTA},
     Papel.VALIDADOR_SKU: {Acao.VALIDAR_SKU, Acao.VER_PROPOSTA},
     Papel.PLANEAMENTO: {Acao.VER_PROPOSTA, Acao.VER_PRODUCAO, Acao.REGISTAR_PRODUCAO, Acao.PLANEAR_PRODUCAO,
@@ -36,7 +36,7 @@ ESPERADO = {
     Papel.ADMINISTRACAO: {Acao.GERIR_CATALOGOS, Acao.GERIR_PRECOS, Acao.GERIR_PIPELINE, Acao.ALTERAR_FLAG,
                           Acao.GERIR_UTILIZADORES, Acao.VER_AUDITORIA, Acao.VER_PROPOSTA,
                           Acao.GERIR_BRIDGE, Acao.GERIR_ADOCAO, Acao.VER_PRODUCAO, Acao.PLANEAR_PRODUCAO,
-                          Acao.REGISTAR_FATURA, Acao.VER_KPIS},
+                          Acao.REGISTAR_FATURA, Acao.VER_KPIS, Acao.VER_PEDIDOS},
     Papel.PRODUCAO: {Acao.VER_PRODUCAO, Acao.REGISTAR_PRODUCAO},
 }
 

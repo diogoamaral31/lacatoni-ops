@@ -34,6 +34,7 @@ from .moldes import (
     tamanhos_do_molde,
     variantes_do_artigo,
 )
+from .nomes import Nomes, normalizar
 from .pesquisa import (
     Candidato,
     MotivoEmFalta,
@@ -75,6 +76,7 @@ __all__ = [
     "carregar_catalogos", "carregar_existentes", "codigos_dos_niveis", "criterio_guardrail",
     "desligar_guardrail", "garantir_molde", "garantir_sku", "gerar", "kn4", "ligar_guardrail", "materializar", "proximo_molde",
     "validar_skus",
+    "Nomes", "normalizar",
     "Candidato", "MotivoEmFalta", "PesquisaRegistada", "criar_pedido_artigo", "pesquisar_artigos",
     "pesquisar_e_registar",
     "CATALOGOS", "PROCESSOS", "Analise", "ArtigoSage", "Classificacao", "Segmentos",

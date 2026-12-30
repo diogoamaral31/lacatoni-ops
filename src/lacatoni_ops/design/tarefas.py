@@ -105,11 +105,15 @@ def atribuir_responsavel(conn: psycopg.Connection, *, tarefa_id: int, responsave
 
 def entregar_maquete(conn: psycopg.Connection, *, tarefa_id: int, ficheiro_hash: str, nome: str,
                      autor: Utilizador) -> int:
-    """O Design entrega uma maquete (a primeira ou a seguinte a um pedido de alteração)."""
+    """O Design entrega uma maquete (a primeira ou a seguinte a um pedido de alteração). Se era a última que faltava
+    na proposta, o evento diz `ultima` (PE-609: o comercial recebe "Pronta a enviar")."""
     exigir(autor, Acao.GERIR_TAREFA_DESIGN)
     if not _HASH.fullmatch(ficheiro_hash):
         raise ValueError("hash inválido (sha256 em hexadecimal minúsculo)")
     with conn.transaction():
+        dona = conn.execute("SELECT proposta_id FROM design_tarefa WHERE id = %s", (tarefa_id,)).fetchone()
+        if dona is not None:     # as entregas da mesma proposta, uma de cada vez: só uma pode ser a última
+            conn.execute("SELECT 1 FROM proposta WHERE id = %s FOR UPDATE", (dona[0],))
         pid, _, estado = _tarefa(conn, tarefa_id)
         if estado != "pedida":
             raise Conflito(f"tarefa {estado}: não aguarda maquete")
@@ -120,8 +124,10 @@ def entregar_maquete(conn: psycopg.Connection, *, tarefa_id: int, ficheiro_hash:
             "INSERT INTO maquete (tarefa_id, n, hash, nome, entregue_por) VALUES (%s, %s, %s, %s, %s)"
             " RETURNING id", (tarefa_id, n, ficheiro_hash, nome, autor.id)).fetchone()
         conn.execute("UPDATE design_tarefa SET estado = 'entregue' WHERE id = %s", (tarefa_id,))
+        falta = conn.execute("SELECT 1 FROM design_tarefa WHERE proposta_id = %s AND estado = 'pedida' LIMIT 1",
+                             (pid,)).fetchone()
         emitir_evento(conn, tipo="maquete_entregue", chave=f"{tarefa_id}:{n}", proposta_id=pid,
-                      autor=autor.id, dados={"tarefa_id": tarefa_id, "n": n})
+                      autor=autor.id, dados={"tarefa_id": tarefa_id, "n": n, "ultima": falta is None})
         return int(mid[0]) if mid else 0
 
 
